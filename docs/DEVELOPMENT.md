@@ -142,7 +142,7 @@ not depend on privileged snapshot submission from forks. New advisories with
 unknown severity require review. Resolver/scanner failures fail the check;
 existing advisories are reported without silently treating them as fixed.
 Weekly verification, CodeQL and optional Qodana keep existing risk visible.
-Dependabot opens bounded weekly Maven/Actions update PRs; Actions are SHA-pinned.
+Maintainers update Maven dependencies and SHA-pinned GitHub Actions manually.
 Reports and candidate artifacts identify their commit and run; reports are not
 compatibility guarantees. Release credentials are used only after verification,
 as described in [`OPERATIONS.md`](OPERATIONS.md).
