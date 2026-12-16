@@ -376,7 +376,8 @@ After the shared workflow passes, configure main to require PRs and the GitHub
 Actions `ci-ok` check against an up-to-date branch, and disallow force pushes/deletion.
 The single-maintainer configuration
 does not require another person's approval. Secret scanning and push protection
-remain enabled; Dependabot alerts and security updates complement CI scans.
+remain enabled. Dependabot alerts supplement CI scans. Automatic version and
+security update PRs are disabled.
 Workflow files describe intended checks; remote branch/environment settings
 must also be verified when configuring the repository.
 
