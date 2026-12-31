@@ -127,8 +127,9 @@ final class WhitelistPolicy {
      */
     private static boolean matchesPrefix(String className, String prefix) {
         if (prefix.endsWith(".*")) {
-            String packageOnly = prefix.substring(0, prefix.length() - 2);
-            return className.equals(packageOnly) || className.startsWith(packageOnly + ".");
+            int packageLength = prefix.length() - 2;
+            return className.regionMatches(0, prefix, 0, packageLength)
+                    && (className.length() == packageLength || className.charAt(packageLength) == '.');
         }
         return className.startsWith(prefix);
     }

@@ -84,6 +84,8 @@ source changes remain unreleased; publication is tracked in
   work without caller I/O; expose finite outcome events and best-effort future
   cancellation semantics. Isolate asynchronous writer I/O on Java 21 virtual
   threads while carrying method policy and MDC; no admission control is added.
+- Avoid temporary strings when checking wildcard package prefixes during
+  deserialization. Exact package matches and dot boundaries are unchanged.
 - Validate required TLS against effective parsed Redisson topology endpoints,
   preserving trusted YAML extensions and host-owned Lettuce configuration. Secure YAML
   overrides pass binding with `tls-enabled=false`; plaintext overrides fail closed.

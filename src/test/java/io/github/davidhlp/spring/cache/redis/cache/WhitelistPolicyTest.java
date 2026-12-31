@@ -7,6 +7,8 @@ package io.github.davidhlp.spring.cache.redis.cache;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -100,6 +102,30 @@ class WhitelistPolicyTest {
         WhitelistPolicy wildcardPolicy = new WhitelistPolicy(List.of("com.example.*"));
         assertThat(wildcardPolicy.isClassNameAllowed("com.other.Foo")).isFalse();
         assertThat(wildcardPolicy.isClassNameAllowed("com.exampleX.Foo")).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", ".", "*", "a", "a.", "a.*.b", "a.* ", "é", "包", "𐐀",
+            ".*", " .*", "..*", "*.*", "a.*", "a..*", "a.*.*", "a.*.b.*", "é.*", "包.*", "𐐀.*"})
+    @DisplayName("prefix matching agrees with the original literal and terminal wildcard rules")
+    void isClassNameAllowed_matchesOriginalPrefixRules(String prefix) {
+        WhitelistPolicy configured = new WhitelistPolicy(List.of(prefix));
+        for (String name : List.of("", " ", ".", "*", "a", "A", "a.", "a.*", "a.*.b", "a.* ", "é", "包", "𐐀")) {
+            for (String suffix : List.of("", ".", ".Type", ".sub.Type", "X.Type", "$Inner")) {
+                String className = name + suffix;
+                assertThat(configured.isClassNameAllowed(className))
+                        .as("prefix '%s', class name '%s'", prefix, className)
+                        .isEqualTo(originalMatchesPrefix(className, prefix));
+            }
+        }
+    }
+
+    private static boolean originalMatchesPrefix(String className, String prefix) {
+        if (prefix.endsWith(".*")) {
+            String packageOnly = prefix.substring(0, prefix.length() - 2);
+            return className.equals(packageOnly) || className.startsWith(packageOnly + ".");
+        }
+        return className.startsWith(prefix);
     }
 
     @Test
