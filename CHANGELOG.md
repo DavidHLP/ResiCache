@@ -55,6 +55,11 @@ source changes remain unreleased; publication is tracked in
   including queued work and submissions still being published. Graceful shutdown
   drains accepted work; cancellation remains best-effort for running I/O.
 
+### Startup
+
+- Reuse class-level annotation misses within each cache operation source when
+  Spring checks multiple methods for advisor eligibility.
+
 ### Documentation
 
 - Reconcile adoption, configuration fallback, explicit serializer allowlists,

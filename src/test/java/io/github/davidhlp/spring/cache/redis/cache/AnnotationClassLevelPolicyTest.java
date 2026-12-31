@@ -4,11 +4,14 @@ import io.github.davidhlp.spring.cache.redis.annotation.RedisCachePut;
 import io.github.davidhlp.spring.cache.redis.annotation.RedisCacheable;
 import io.github.davidhlp.spring.cache.redis.config.RedisProCacheProperties;
 import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.cache.annotation.CacheConfig;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.cache.interceptor.BeanFactoryCacheOperationSourceAdvisor;
 import org.springframework.cache.interceptor.CacheOperation;
 import org.springframework.cache.interceptor.CachePutOperation;
 import org.springframework.cache.interceptor.CacheableOperation;
@@ -23,6 +26,47 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @DisplayName("Class-level annotation policy characterization")
 class AnnotationClassLevelPolicyTest {
+
+    @Test
+    void advisorReusesClassMissButStillChecksEachMethod() throws Exception {
+        List<Object> scans = new ArrayList<>();
+        var parser = new AnnotationParser() {
+            @Override
+            ParsedAnnotations parse(Object target) {
+                scans.add(target);
+                return super.parse(target);
+            }
+        };
+        var advisor = new BeanFactoryCacheOperationSourceAdvisor();
+        advisor.setCacheOperationSource(new RedisCacheOperationSource(
+                RedisProCacheProperties.NativeAnnotationMode.SELECTIVE, parser, null));
+
+        assertThat(AopUtils.canApply(advisor, PlainService.class)).isFalse();
+        assertThat(scans).containsOnlyOnce(PlainService.class,
+                PlainService.class.getMethod("first"), PlainService.class.getMethod("second"));
+    }
+
+    static class PlainService {
+        public void first() { }
+        public void second() { }
+    }
+
+    @Test
+    void classMissIsSourceLocalAndPositiveOperationsStayIndependent() throws Exception {
+        var type = NativeClassService.class;
+        var first = type.getMethod("find", String.class);
+        var second = type.getMethod("other", String.class);
+        var selective = new RedisCacheOperationSource(RedisProCacheProperties.NativeAnnotationMode.SELECTIVE);
+        var full = new RedisCacheOperationSource(RedisProCacheProperties.NativeAnnotationMode.FULL);
+
+        assertThat(selective.getCacheOperations(first, type)).isNull();
+        var operation = full.getCacheOperations(first, type).iterator().next();
+        operation.getCacheNames().clear();
+        assertThat(full.getCacheOperations(second, type)).singleElement().satisfies(other -> {
+            assertThat(other).isNotSameAs(operation);
+            assertThat(other.getCacheNames()).containsExactly("native-class");
+        });
+    }
 
     private static final class ExposedOperationSource extends RedisCacheOperationSource {
 
@@ -158,6 +202,7 @@ class AnnotationClassLevelPolicyTest {
     @Cacheable(value = "native-class", sync = true)
     static class NativeClassService {
         public String find(String id) { return id; }
+        public String other(String id) { return id; }
 
         @Cacheable(cacheNames = "native-override")
         public String override(String id) { return id; }

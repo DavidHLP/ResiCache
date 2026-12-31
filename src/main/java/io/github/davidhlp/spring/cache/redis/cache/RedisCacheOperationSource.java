@@ -9,6 +9,7 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.AnnotationCacheOperationSource;
 import org.springframework.cache.interceptor.CacheOperation;
@@ -40,6 +41,14 @@ class RedisCacheOperationSource extends AnnotationCacheOperationSource {
     private final AnnotationParser annotationParser;
     private final SpringAnnotationAdapter springAnnotationAdapter;
     private final RedisCacheRegister redisCacheRegister;
+
+    // Spring retries class fallback per method. Cache only misses because operations expose mutable cache names.
+    private final ClassValue<AtomicBoolean> classMisses = new ClassValue<>() {
+        @Override
+        protected AtomicBoolean computeValue(Class<?> type) {
+            return new AtomicBoolean();
+        }
+    };
 
     public RedisCacheOperationSource() {
         this(RedisProCacheProperties.NativeAnnotationMode.SELECTIVE);
@@ -98,7 +107,15 @@ class RedisCacheOperationSource extends AnnotationCacheOperationSource {
     @Override
     @Nullable
     protected Collection<CacheOperation> findCacheOperations(final Class<?> clazz) {
-        return parseCacheOperations(clazz);
+        AtomicBoolean miss = classMisses.get(clazz);
+        if (miss.get()) {
+            return null;
+        }
+        Collection<CacheOperation> operations = parseCacheOperations(clazz);
+        if (operations == null) {
+            miss.set(true);
+        }
+        return operations;
     }
 
     /**
