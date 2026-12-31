@@ -41,6 +41,8 @@ source changes remain unreleased; publication is tracked in
 
 ### Fixed
 
+- Stop queued asynchronous early refreshes from retaining cached payloads.
+  Each task captures the version and checks it against the live Redis entry.
 - Isolate loader and chain-result single-flight futures while retaining the same
   physical lock and local exclusion across entry protocols.
 - Give the built-in lock stack one bounded owner-thread release recovery round

@@ -22,6 +22,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -97,11 +98,12 @@ class EarlyRefreshTest {
     }
 
     @Test
-    @DisplayName("scheduled real refresh isolates exhausted CAS failures and completes once")
+    @DisplayName("scheduled refresh reads the original version once across CAS retries and completes once")
     void asyncRefresh_permanentCasFailure_isolatedAfterRetries() {
         ValueOperations<String, Object> values = mock(ValueOperations.class);
-        CachedValue cached = CachedValue.forTest("cached", 60, 0L, 1L, false);
-        when(values.get(REDIS_KEY)).thenReturn(cached);
+        CachedValue cached = CachedValue.forTest("cached", 60, 0L, 9007199254740993L, false);
+        CachedValue original = spy(cached);
+        when(values.get(REDIS_KEY)).thenReturn(original);
         SecureJacksonRedisSerializer serializer = new SecureJacksonRedisSerializer(new ObjectMapper());
         RedisTemplate<String, Object> redis = mockRedis(serializer);
         byte[] snapshot = serializer.serialize(cached);
@@ -121,6 +123,7 @@ class EarlyRefreshTest {
             assertThat(refresh.evaluate(context(operation)).decision())
                     .isEqualTo(EarlyExpirationDecision.asyncRefresh());
             verify(redis, times(2 * RefreshRetryPolicy.MAX_RETRY_COUNT)).execute(any(RedisCallback.class));
+            verify(original).getVersion();
             assertThat(executor.getActiveCount()).isZero();
             assertThat(registry.get("prerefresh.completed").counter().count()).isEqualTo(1);
             assertThat(executor.getActiveCount()).isZero();

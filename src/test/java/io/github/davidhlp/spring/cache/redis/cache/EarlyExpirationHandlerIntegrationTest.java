@@ -406,10 +406,10 @@ class EarlyExpirationHandlerIntegrationTest extends AbstractRedisIntegrationTest
             CachedValue value = createCachedValue(60, System.currentTimeMillis(), version, false);
             store(value, 30);
             assertThat(((CachedValue) valueOperations.get(REDIS_KEY)).getVersion()).isEqualTo(version);
-            earlyRefresh.performAsyncRefresh(REDIS_KEY, value);
+            earlyRefresh.performAsyncRefresh(REDIS_KEY, version);
             assertThat(redisTemplate.getExpire(REDIS_KEY, TimeUnit.MILLISECONDS)).isBetween(1L, 5000L);
             store(createCachedValue(60, System.currentTimeMillis(), version == Long.MAX_VALUE ? version - 1 : version + 1, false), 30);
-            earlyRefresh.performAsyncRefresh(REDIS_KEY, value);
+            earlyRefresh.performAsyncRefresh(REDIS_KEY, version);
             assertThat(redisTemplate.getExpire(REDIS_KEY, TimeUnit.SECONDS)).isGreaterThan(5L);
         }
     }
@@ -427,7 +427,7 @@ class EarlyExpirationHandlerIntegrationTest extends AbstractRedisIntegrationTest
             return invocation.callRealMethod();
         }).when(interleaved).execute(any(RedisCallback.class));
         new EarlyRefresh(Clock.systemUTC(), earlyExpirationExecutor, interleaved, valueOperations)
-                .performAsyncRefresh(REDIS_KEY, value);
+                .performAsyncRefresh(REDIS_KEY, value.getVersion());
         assertThat(redisTemplate.getExpire(REDIS_KEY, TimeUnit.MILLISECONDS)).isBetween(1L, 1500L);
         verify(earlyExpirationExecutor).recordOutcome(RefreshTaskMetrics.Outcome.TTL_UNCHANGED);
         assertThat(((CachedValue) valueOperations.get(REDIS_KEY)).getVersion()).isEqualTo(42L);
@@ -437,14 +437,14 @@ class EarlyExpirationHandlerIntegrationTest extends AbstractRedisIntegrationTest
     void persistentEntryUsesOrdinaryGraceTtl() {
         CachedValue value = createCachedValue(60, System.currentTimeMillis(), 42L, false);
         valueOperations.set(REDIS_KEY, value);
-        earlyRefresh.performAsyncRefresh(REDIS_KEY, value);
+        earlyRefresh.performAsyncRefresh(REDIS_KEY, value.getVersion());
         assertThat(redisTemplate.getExpire(REDIS_KEY, TimeUnit.MILLISECONDS)).isBetween(1L, 5000L);
     }
 
     @Test
     void cancelledRunningSnapshotCannotExpireSameVersionReplacement() throws Exception {
-        CachedValue value = createCachedValue("old", 60, System.currentTimeMillis(), 42L, false);
-        store(value, 30);
+        long version = 42L;
+        store(createCachedValue("old", 60, System.currentTimeMillis(), version, false), 30);
         java.util.concurrent.CountDownLatch read = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
         java.util.concurrent.CountDownLatch finished = new java.util.concurrent.CountDownLatch(1);
@@ -464,7 +464,7 @@ class EarlyExpirationHandlerIntegrationTest extends AbstractRedisIntegrationTest
         try {
             worker.submit(REDIS_KEY, () -> {
                 try {
-                    refresh.performAsyncRefresh(REDIS_KEY, value);
+                    refresh.performAsyncRefresh(REDIS_KEY, version);
                 } finally {
                     finished.countDown();
                 }
@@ -472,7 +472,7 @@ class EarlyExpirationHandlerIntegrationTest extends AbstractRedisIntegrationTest
             assertThat(read.await(5, TimeUnit.SECONDS)).isTrue();
             worker.cancel(REDIS_KEY);
             worker.cancel(REDIS_KEY);
-            store(createCachedValue("replacement", 60, System.currentTimeMillis(), 42L, false), 30);
+            store(createCachedValue("replacement", 60, System.currentTimeMillis(), version, false), 30);
             release.countDown();
             assertThat(finished.await(5, TimeUnit.SECONDS)).isTrue();
             assertThat(((CachedValue) valueOperations.get(REDIS_KEY)).getValue()).isEqualTo("replacement");
@@ -494,9 +494,7 @@ class EarlyExpirationHandlerIntegrationTest extends AbstractRedisIntegrationTest
         @Test
         @DisplayName("returns early when live value is null")
         void performAsyncRefresh_liveValueNull_returnsEarly() {
-            CachedValue captured = createCachedValue(60, System.currentTimeMillis());
-
-            earlyRefresh.performAsyncRefresh(REDIS_KEY, captured);
+            earlyRefresh.performAsyncRefresh(REDIS_KEY, 1L);
 
             assertThat(redisTemplate.hasKey(REDIS_KEY)).isFalse();
         }
@@ -504,20 +502,18 @@ class EarlyExpirationHandlerIntegrationTest extends AbstractRedisIntegrationTest
         @Test
         @DisplayName("returns early when the live serializer value is not a CachedValue")
         void performAsyncRefresh_rawLiveValue_returnsEarly() {
-            CachedValue captured = createCachedValue(60, System.currentTimeMillis());
             valueOperations.set(REDIS_KEY, "legacy-value", Duration.ofSeconds(30));
-            earlyRefresh.performAsyncRefresh(REDIS_KEY, captured);
+            earlyRefresh.performAsyncRefresh(REDIS_KEY, 1L);
             assertThat(redisTemplate.getExpire(REDIS_KEY, TimeUnit.SECONDS)).isGreaterThan(5L);
         }
 
         @Test
         @DisplayName("returns early when live value is below the grace period")
         void performAsyncRefresh_belowGracePeriod_returnsEarly() {
-            CachedValue captured = createCachedValue(60, System.currentTimeMillis());
             CachedValue live = CachedValue.forTest("v", 2L, System.currentTimeMillis(), 1L, false);
             store(live, 30);
 
-            earlyRefresh.performAsyncRefresh(REDIS_KEY, captured);
+            earlyRefresh.performAsyncRefresh(REDIS_KEY, live.getVersion());
 
             assertThat(redisTemplate.getExpire(REDIS_KEY, TimeUnit.SECONDS)).isGreaterThan(5L);
         }
@@ -531,11 +527,10 @@ class EarlyExpirationHandlerIntegrationTest extends AbstractRedisIntegrationTest
             // REFRESH_GRACE_PERIOD_SECONDS(5s)。断言用范围而非精确 5L:真实 Redis 在 Lua
             // 收缩(getExpire 读到 5)与断言读回之间会流逝约 1 秒(读到 4),原 mock 测试
             // 无法暴露此实时消耗。范围 (0, 5] 既证明 CAS 生效(从 30s 收缩到 ≤5s)又容差时钟。
-            CachedValue captured = createCachedValue(60, System.currentTimeMillis(), 42L, false);
             CachedValue live = createCachedValue(60, System.currentTimeMillis(), 42L, false);
             store(live, 30);
 
-            earlyRefresh.performAsyncRefresh(REDIS_KEY, captured);
+            earlyRefresh.performAsyncRefresh(REDIS_KEY, live.getVersion());
 
             assertThat(redisTemplate.getExpire(REDIS_KEY, TimeUnit.SECONDS))
                     .isBetween(1L, 5L);
@@ -544,11 +539,10 @@ class EarlyExpirationHandlerIntegrationTest extends AbstractRedisIntegrationTest
         @Test
         @DisplayName("does not shorten real Redis TTL when the value changed")
         void performAsyncRefresh_casReturnsFalse_valueChangedPath() {
-            CachedValue captured = createCachedValue("captured", 60, System.currentTimeMillis(), 42L, false);
             CachedValue live = createCachedValue("live", 60, System.currentTimeMillis(), 43L, false);
             store(live, 30);
 
-            earlyRefresh.performAsyncRefresh(REDIS_KEY, captured);
+            earlyRefresh.performAsyncRefresh(REDIS_KEY, 42L);
 
             assertThat(redisTemplate.getExpire(REDIS_KEY, TimeUnit.SECONDS)).isGreaterThan(5L);
             assertThat(((CachedValue) valueOperations.get(REDIS_KEY)).getValue()).isEqualTo("live");
@@ -557,12 +551,11 @@ class EarlyExpirationHandlerIntegrationTest extends AbstractRedisIntegrationTest
         @Test
         @DisplayName("propagates a value-fetch exception to the executor retry path")
         void performAsyncRefresh_valueFetchThrows_propagates() {
-            CachedValue captured = createCachedValue(60, System.currentTimeMillis());
             RedisTemplate<String, Object> faultTemplate = spy(redisTemplate);
             doThrow(new RuntimeException("Redis down")).when(faultTemplate).execute(any(RedisCallback.class));
             EarlyRefresh faultRefresh = new EarlyRefresh(
                     Clock.systemUTC(), earlyExpirationExecutor, faultTemplate, valueOperations);
-            assertThatThrownBy(() -> faultRefresh.performAsyncRefresh(REDIS_KEY, captured))
+            assertThatThrownBy(() -> faultRefresh.performAsyncRefresh(REDIS_KEY, 1L))
                     .isInstanceOf(RuntimeException.class).hasMessage("Redis down");
         }
 
@@ -576,7 +569,7 @@ class EarlyExpirationHandlerIntegrationTest extends AbstractRedisIntegrationTest
                     .when(faultTemplate).execute(any(RedisCallback.class));
             EarlyRefresh faultRefresh = new EarlyRefresh(
                     Clock.systemUTC(), earlyExpirationExecutor, faultTemplate, valueOperations);
-            assertThatThrownBy(() -> faultRefresh.performAsyncRefresh(REDIS_KEY, captured))
+            assertThatThrownBy(() -> faultRefresh.performAsyncRefresh(REDIS_KEY, captured.getVersion()))
                     .isInstanceOf(RuntimeException.class).hasMessage("Lua eval failed");
             verify(faultTemplate, times(2)).execute(any(RedisCallback.class));
         }
