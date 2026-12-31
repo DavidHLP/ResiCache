@@ -88,6 +88,9 @@ source changes remain unreleased; publication is tracked in
   preserving trusted YAML extensions and host-owned Lettuce configuration. Secure YAML
   overrides pass binding with `tls-enabled=false`; plaintext overrides fail closed.
   Warn about blank serializer allowlist prefixes without changing matching.
+- Reduce allocations when the built-in early-expiration pool rejects refreshes
+  or skips duplicate keys with debug logging disabled. Admission and rejection
+  counters are unchanged.
 - Permit explicit owner-thread lock-close retries after bounded failure or
   interruption while retaining direct unlock and ownership-query failure
   regression coverage. Retry must precede same-key reacquisition; no fencing or
