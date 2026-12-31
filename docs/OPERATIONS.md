@@ -148,6 +148,11 @@ without that opt-in, and no protection detail when a backend exists. The
 indicator's overall status tracks Redis connectivity only: it stays UP while a
 protection detail is attached.
 
+During local-only operation, each `SyncSupport` instance logs one degradation
+warning on the first read leader or exclusive write with WARN enabled, across
+all keys. A sync operation that observes a different mode re-arms the warning.
+Health details and individual lock failure reports are unaffected.
+
 Because that indicator is assembled whenever Actuator, Redis and ResiCache are
 all present, **every `/actuator/health` probe costs one synchronous
 `connection.ping()` Redis round trip**. An orchestrator or load balancer that
