@@ -12,16 +12,16 @@ import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PostConstruct;
 import java.util.Arrays;
 import java.util.List;
-import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.connection.RedisClusterConnection;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisTemplate;
 
 /**
  * 基于Redis的布隆过滤器实现。
  *
- * <p>性能优化：使用 Redis Pipeline 批量操作，减少网络往返次数。
+ * <p>Each add or check uses one raw hash command, independent of the cache value serializer.
  * <p>异常处理：所有异常都会被记录并通过 Micrometer 指标监控。
  */
 @Slf4j
@@ -66,22 +66,23 @@ class RedisBloomIFilter implements BloomIFilter {
         try {
             int[] positions = hashPositionCache.get(key, config::positionsFor);
 
-            // 使用 Redis Pipeline 批量写入，减少网络往返
-            redisTemplate.executePipelined((RedisCallback<Object>) connection -> {
-                for (int position : positions) {
-                    connection.hashCommands().hSet(
-                            bloomKey.getBytes(),
-                            String.valueOf(position).getBytes(),
-                            "1".getBytes());
-                }
-                return null;
-            });
-
-            log.debug(
-                    "Bloom filter add: cacheName={}, key={}, positions={}",
-                    cacheName,
-                    key,
-                    Arrays.toString(positions));
+            // Spring Data exposes only single-field hSet. Repeated positions write the same marker.
+            byte[][] args = new byte[1 + 2 * positions.length][];
+            args[0] = bloomKey.getBytes();
+            byte[] marker = "1".getBytes();
+            for (int i = 0; i < positions.length; i++) {
+                args[2 * i + 1] = Integer.toString(positions[i]).getBytes();
+                args[2 * i + 2] = marker;
+            }
+            Object reply = redisTemplate.execute((RedisCallback<Object>) connection ->
+                    connection instanceof RedisClusterConnection cluster
+                            ? cluster.execute("HSET", args[0], Arrays.asList(args).subList(1, args.length))
+                            : connection.execute("HSET", args));
+            // Zero (or false) is valid when Redis overwrites existing fields.
+            if (reply == null) {
+                throw new IllegalStateException("Missing Bloom HSET reply");
+            }
+            log.debug("Bloom filter add: cacheName={}", cacheName);
         } catch (Exception e) {
             FailureReport.error(log, "Bloom filter add failed", cacheName, null, e);
             if (addFailureCounter != null) {
@@ -100,31 +101,20 @@ class RedisBloomIFilter implements BloomIFilter {
         try {
             int[] positions = hashPositionCache.get(key, config::positionsFor);
 
-            // 使用 Pipeline 批量查询，减少网络往返
-            List<byte[]> hashKeys = Arrays.stream(positions)
-                    .mapToObj(p -> String.valueOf(p).getBytes())
-                    .collect(Collectors.toList());
-
-            List<Object> rawValues = redisTemplate.executePipelined((RedisCallback<Object>) connection -> {
-                for (byte[] hKey : hashKeys) {
-                    connection.hashCommands().hGet(bloomKey.getBytes(), hKey);
-                }
-                return null;
-            });
-
-            // 检查是否有任何位置缺失
-            for (int i = 0; i < rawValues.size(); i++) {
-                if (rawValues.get(i) == null) {
-                    log.debug(
-                            "Bloom filter miss (definitely does not exist): cacheName={}, key={}, missingPosition={}",
-                            cacheName,
-                            key,
-                            positions[i]);
+            byte[][] fields = new byte[positions.length][];
+            for (int i = 0; i < positions.length; i++) {
+                fields[i] = Integer.toString(positions[i]).getBytes();
+            }
+            List<byte[]> values = redisTemplate.execute((RedisCallback<List<byte[]>>) connection ->
+                    connection.hashCommands().hMGet(bloomKey.getBytes(), fields));
+            if (values == null || values.size() != fields.length) {
+                throw new IllegalStateException("Invalid Bloom HMGET reply");
+            }
+            for (byte[] value : values) {
+                if (value == null) {
                     return false;
                 }
             }
-
-            log.debug("Bloom filter hit (might exist): cacheName={}, key={}", cacheName, key);
             return true;
         } catch (Exception e) {
             FailureReport.error(log, "Bloom filter check failed", cacheName, null, e);

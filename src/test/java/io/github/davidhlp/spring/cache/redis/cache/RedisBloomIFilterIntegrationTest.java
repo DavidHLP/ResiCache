@@ -5,14 +5,15 @@ package io.github.davidhlp.spring.cache.redis.cache;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Arrays;
+import java.util.Collections;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.data.redis.serializer.StringRedisSerializer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -24,24 +25,20 @@ import static org.mockito.Mockito.when;
 /**
  * RedisBloomIFilter 集成测试 — 真实 Redis 验证。
  *
- * <p>布隆位图由 Redis hash 中的真实字段驱动。故障注入测试单独使用 mock，
- * 因为真实 Redis 无法按测试要求主动抛出异常。
+ * <p>Use real hashes and server errors, with mocks for malformed replies and connection failures.
  */
 @DisplayName("RedisBloomIFilter Tests (real Redis)")
 class RedisBloomIFilterIntegrationTest extends AbstractRedisIntegrationTest {
 
     @Autowired
-    private RedisTemplate<String, String> redisTemplate;
+    @Qualifier("redisCacheTemplate")
+    private RedisTemplate<String, Object> redisTemplate;
 
     private BloomFilterConfig config;
     private RedisBloomIFilter filter;
 
     @BeforeEach
     void setUp() {
-        // RedisBloomIFilter 的 pipeline 返回原始 hash 值；使用字符串反序列化验证真实位。
-        StringRedisSerializer stringSerializer = new StringRedisSerializer();
-        redisTemplate.setValueSerializer(stringSerializer);
-        redisTemplate.setHashValueSerializer(stringSerializer);
         redisTemplate.getConnectionFactory().getConnection().flushDb();
 
         config = new BloomFilterConfig("bf:", 1024, 3, 100);
@@ -101,11 +98,21 @@ class RedisBloomIFilterIntegrationTest extends AbstractRedisIntegrationTest {
         }
 
         @Test
-        @DisplayName("real add is observable through mightContain")
-        void add_success_isObservable() {
-            filter.add("test-cache", "test-key");
+        void defaultTemplateReadsRawMarkersAndRepeatedPositionsWithoutFailures() {
+            assertThat(redisTemplate.getValueSerializer()).isInstanceOf(SecureJacksonRedisSerializer.class);
+            SimpleMeterRegistry registry = new SimpleMeterRegistry();
+            RedisBloomIFilter repeated = new RedisBloomIFilter(
+                    redisTemplate, new BloomFilterConfig("bf:", 1, 3, 100), registry);
+            repeated.init();
 
-            assertThat(filter.mightContain("test-cache", "test-key")).isTrue();
+            repeated.add("test-cache", "key");
+            repeated.add("test-cache", "key");
+            byte[] marker = redisTemplate.execute((RedisCallback<byte[]>) connection ->
+                    connection.hashCommands().hGet("bf:test-cache".getBytes(), "0".getBytes()));
+            assertThat(marker).containsExactly((byte) '1');
+            assertThat(repeated.mightContain("test-cache", "key")).isTrue();
+            assertThat(registry.get("bloomsift.add.failures").counter().count()).isZero();
+            assertThat(registry.get("bloomsift.check.failures").counter().count()).isZero();
         }
     }
 
@@ -148,7 +155,7 @@ class RedisBloomIFilterIntegrationTest extends AbstractRedisIntegrationTest {
         void mightContain_exception_returnsTrue() {
             // fault injection — real Redis cannot throw on demand
             RedisTemplate<String, String> throwingTemplate = mock(RedisTemplate.class);
-            when(throwingTemplate.executePipelined(any(RedisCallback.class)))
+            when(throwingTemplate.execute(any(RedisCallback.class)))
                     .thenThrow(new RuntimeException("Redis error"));
             RedisBloomIFilter faultFilter =
                     new RedisBloomIFilter(throwingTemplate, config, null);
@@ -263,17 +270,34 @@ class RedisBloomIFilterIntegrationTest extends AbstractRedisIntegrationTest {
     class FalseNegativePreventionTests {
 
         @Test
-        @DisplayName("returns true on Redis error to prevent false negatives")
-        void mightContain_redisError_returnsTrue() {
-            // fault injection — real Redis cannot throw on demand
-            RedisTemplate<String, String> throwingTemplate = mock(RedisTemplate.class);
-            when(throwingTemplate.executePipelined(any(RedisCallback.class)))
-                    .thenThrow(new RuntimeException("Connection failed"));
-            RedisBloomIFilter faultFilter =
-                    new RedisBloomIFilter(throwingTemplate, config, null);
-            faultFilter.init();
+        void wrongTypeFailsOpenAndCountsBothServerErrors() {
+            redisTemplate.opsForValue().set("bf:cache", "not a hash");
+            SimpleMeterRegistry registry = new SimpleMeterRegistry();
+            RedisBloomIFilter metered = new RedisBloomIFilter(redisTemplate, config, registry);
+            metered.init();
 
-            assertThat(faultFilter.mightContain("test-cache", "test-key")).isTrue();
+            metered.add("cache", "key");
+            assertThat(metered.mightContain("cache", "key")).isTrue();
+            assertThat(registry.get("bloomsift.add.failures").counter().count()).isEqualTo(1);
+            assertThat(registry.get("bloomsift.check.failures").counter().count()).isEqualTo(1);
+        }
+
+        @Test
+        @SuppressWarnings("unchecked")
+        void malformedRepliesFailOpenAndCountOncePerOperation() {
+            RedisTemplate<String, Object> template = mock(RedisTemplate.class);
+            when(template.execute(any(RedisCallback.class)))
+                    .thenReturn(null, null, Collections.nCopies(2, null), Collections.nCopies(4, null));
+            SimpleMeterRegistry registry = new SimpleMeterRegistry();
+            RedisBloomIFilter faulty = new RedisBloomIFilter(template, config, registry);
+            faulty.init();
+
+            faulty.add("cache", "key");
+            for (int i = 0; i < 3; i++) {
+                assertThat(faulty.mightContain("cache", "key")).isTrue();
+            }
+            assertThat(registry.get("bloomsift.add.failures").counter().count()).isEqualTo(1);
+            assertThat(registry.get("bloomsift.check.failures").counter().count()).isEqualTo(3);
         }
     }
 }

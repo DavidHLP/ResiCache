@@ -72,7 +72,7 @@ class FailureLogKeyPrivacyTest {
     @SuppressWarnings("unchecked")
     void redisBloomFilter_failures_omitRawKey() {
         RedisTemplate<String, Object> redisTemplate = mock(RedisTemplate.class);
-        when(redisTemplate.executePipelined(any(RedisCallback.class)))
+        when(redisTemplate.execute(any(RedisCallback.class)))
                 .thenThrow(new IllegalStateException("bloom redis boom for key " + SECRET_KEY));
         when(redisTemplate.delete(anyString()))
                 .thenThrow(new IllegalStateException("bloom delete boom for key " + SECRET_KEY));

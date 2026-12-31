@@ -73,7 +73,7 @@ class BloomFailureLogKeyPrivacyTest {
                     null);
             filter.init();
             doThrow(new RuntimeException("redis down"))
-                    .when(template).executePipelined(
+                    .when(template).execute(
                             org.mockito.ArgumentMatchers.<org.springframework.data.redis.core.RedisCallback<Object>>any());
 
             filter.mightContain(CACHE, SECRET_KEY);
