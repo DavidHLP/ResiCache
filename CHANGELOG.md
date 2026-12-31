@@ -39,7 +39,7 @@ source changes remain unreleased; publication is tracked in
 
 ## [Unreleased] — current development
 
-### Performance
+### Memory usage
 
 - Allocate local Bloom bitmap pages on first write and release them on clear.
   Sparse caches retain less memory, with a small page overhead for dense caches.
