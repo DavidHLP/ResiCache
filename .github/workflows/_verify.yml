@@ -8,16 +8,19 @@ on:
 permissions:
   contents: read
 jobs:
-  changes:
+  build:
+    name: Build and Verify (Java 21)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
     outputs:
       docs_only: ${{ steps.classify.outputs.docs_only }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - id: classify
+      - &classify
+        id: classify
         env:
           ALLOW_DOCS: ${{ inputs.allow-docs-only }}
           EVENT: ${{ github.event_name }}
@@ -29,21 +32,26 @@ jobs:
           else
             echo 'docs_only=false' >> "$GITHUB_OUTPUT"
           fi
-  workflow:
+      - uses: ./.github/actions/verify-core
+        if: steps.classify.outputs.docs_only == 'false'
+  checks:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *checkout
+      - *classify
+      - run: bash scripts/ci/check-docs-contracts.sh
       - run: bash scripts/ci/check-workflows.sh
-  docs:
-    uses: ./.github/workflows/_docs.yml
+        if: ${{ !cancelled() }}
   lint:
-    needs: changes
-    if: needs.changes.outputs.docs_only == 'false'
+    needs: checks
+    if: needs.checks.outputs.docs_only == 'false'
     uses: ./.github/workflows/_lint.yml
   unit:
-    needs: changes
-    if: needs.changes.outputs.docs_only == 'false'
+    needs: checks
+    if: needs.checks.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -59,12 +67,9 @@ jobs:
           name: unit-test-results
           path: target/surefire-reports/
           retention-days: 7
-  build:
-    needs: changes
-    if: needs.changes.outputs.docs_only == 'false'
-    uses: ./.github/workflows/_build.yml
   consumer:
     needs: build
+    if: needs.build.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -77,10 +82,11 @@ jobs:
       - run: bash scripts/ci/check-external-consumer.sh candidate
   bench:
     needs: build
+    if: needs.build.outputs.docs_only == 'false'
     uses: ./.github/workflows/_bench.yml
   security:
-    needs: [changes, build]
-    if: needs.changes.outputs.docs_only == 'false'
+    needs: build
+    if: needs.build.outputs.docs_only == 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -112,7 +118,7 @@ jobs:
           retention-days: 14
   verification-ok:
     name: Verification gate
-    needs: [changes, workflow, docs, lint, unit, build, consumer, bench, security]
+    needs: [build, checks, lint, unit, consumer, bench, security]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -120,11 +126,15 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - env:
           RESULTS: ${{ toJSON(needs) }}
-          EXPECTED_JOBS: changes workflow docs lint unit build consumer bench security
-          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          EXPECTED_JOBS: build checks lint unit consumer bench security
+          DOCS_ONLY: ${{ needs.checks.outputs.docs_only }}
+          BUILD_DOCS_ONLY: ${{ needs.build.outputs.docs_only }}
         run: |
+          if [[ "$DOCS_ONLY" != "$BUILD_DOCS_ONLY" ]]; then
+            echo 'Inconsistent change classification' >&2; exit 1
+          fi
           if [[ "$DOCS_ONLY" == true ]]; then
-            export ALLOWED_SKIPS='lint unit build consumer bench security'
+            export ALLOWED_SKIPS='lint unit consumer bench security'
           elif [[ "$DOCS_ONLY" != false ]]; then
             echo 'Missing change classification' >&2; exit 1
           fi

@@ -127,7 +127,11 @@ The explicit docs-only paths are in
 allowlist. `check-workflows.sh` downloads checksum-pinned Linux actionlint and
 ShellCheck into `target/ci-tools` when absent; it needs network access then.
 
-Fast checks and full verification run concurrently. The full build uses Ryuk,
+The build and fast checks classify changes independently on parallel runners.
+The verification gate requires both classifications to agree. Docs and workflow
+checks share one runner. For a docs-only PR the build runner stops after
+classification, and the gate allows only the expected downstream skips.
+The full build uses Ryuk,
 executes every integration test, enforces 70% line / 40% branch coverage and
 creates one `core-candidate` artifact (JAR, sources, Javadoc, POM, checksums and
 commit/run manifest). Consumers and benchmarks download this artifact instead of
