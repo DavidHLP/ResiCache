@@ -4,6 +4,7 @@ package io.github.davidhlp.spring.cache.redis.cache;
 
 
 
+import io.github.davidhlp.spring.cache.redis.chain.CacheOperation;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -16,11 +17,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cache.CacheManager;
+import org.springframework.cache.support.NullValue;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.serializer.SerializationException;
 import org.springframework.test.context.ActiveProfiles;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest(classes = TestApplication.class)
 @ActiveProfiles("integration-test")
@@ -61,11 +65,56 @@ class RedisCacheSemanticsIntegrationTest extends AbstractRedisIntegrationTest {
         }
 
         @Test
+        void cachedNull_canBeEvictedAndReplaced() {
+            cacheService.getByIdWithNullCache(0L);
+            cacheService.evictById(0L);
+            assertThat(cacheService.getByIdWithNullCache(0L)).isNull();
+            assertThat(cacheService.getCallCount()).isEqualTo(2);
+
+            cacheService.putById(0L, "found");
+            assertThat(cacheService.getByIdWithNullCache(0L)).isEqualTo("found");
+            assertThat(cacheService.getCallCount()).isEqualTo(3);
+        }
+
+        @Test
+        void legacyNullMarker_staysRejectedUntilReplacedByAllowedWrite() {
+            String key = "testCache::0";
+            valueOps.set(key, CachedValue.of(NullValue.INSTANCE, 60));
+            assertThatThrownBy(() -> valueOps.get(key)).isInstanceOf(SerializationException.class);
+
+            assertThat(cacheService.getByIdWithoutNullCache(0L)).isNull();
+            assertThatThrownBy(() -> valueOps.get(key)).isInstanceOf(SerializationException.class);
+            var cache = cacheManager.getCache("testCache");
+            assertThatThrownBy(() -> cache.putIfAbsent(0L, null))
+                    .isInstanceOfSatisfying(CacheOperationException.class,
+                            error -> assertThat(error.getOperation()).isEqualTo(CacheOperation.PUT_IF_ABSENT))
+                    .hasCauseInstanceOf(SerializationException.class);
+            assertThat(cacheService.getByIdWithNullCache(0L)).isNull();
+            assertThat(cacheService.getByIdWithNullCache(0L)).isNull();
+            assertThat(cacheService.getCallCount()).isEqualTo(2);
+        }
+
+        @Test
         void cacheable_skipsNullWhenDisabled() {
             assertThat(cacheService.getByIdWithoutNullCache(0L)).isNull();
             assertThat(cacheService.getByIdWithoutNullCache(0L)).isNull();
             assertThat(cacheService.getCallCount()).isEqualTo(2);
             assertThat(redisCacheTemplate.hasKey("testCache::0")).isFalse();
+        }
+
+        @Test
+        void putIfAbsent_disabledNullReturnsExistingMapping() {
+            var cache = cacheManager.getCache("testCache");
+            cache.put(1L, "present");
+            var positive = cache.putIfAbsent(1L, null);
+            assertThat(positive).isNotNull();
+            assertThat(positive.get()).isEqualTo("present");
+            assertThat(cache.get(1L).get()).isEqualTo("present");
+
+            cacheService.getByIdWithNullCache(0L);
+            var negative = cache.putIfAbsent(0L, null);
+            assertThat(negative).isNotNull();
+            assertThat(negative.get()).isNull();
         }
 
         @Test
