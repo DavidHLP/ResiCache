@@ -127,11 +127,13 @@ The explicit docs-only paths are in
 allowlist. `check-workflows.sh` downloads checksum-pinned Linux actionlint and
 ShellCheck into `target/ci-tools` when absent; it needs network access then.
 
-Fast checks and full verification run concurrently. The full build uses Ryuk,
-executes every integration test, enforces 70% line / 40% branch coverage and
-creates one `core-candidate` artifact (JAR, sources, Javadoc, POM, checksums and
-commit/run manifest). Consumers and benchmarks download this artifact instead of
-rebuilding the core. The JMH storage round-trip is a bounded protocol smoke,
+The no-Docker unit job packages one `core-candidate` artifact (JAR, sources,
+Javadoc, POM, checksums and commit/run manifest) after unit tests pass. Consumer,
+benchmark and dependency checks use it while the full build runs on the same
+commit. The full build uses Ryuk, executes every integration test and enforces
+70% line / 40% branch coverage. It skips duplicate Javadoc generation.
+The candidate is eligible for publication only after the verification gate passes.
+The JMH storage round-trip is a bounded protocol smoke,
 not a performance SLO. `ci-ok` is the stable PR/main protection check; it fails
 on missing, malformed, failed, cancelled or unexpectedly skipped jobs.
 
