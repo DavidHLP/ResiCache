@@ -26,11 +26,7 @@ class ThreadPoolEarlyExpirationExecutorTest {
     void setUp() {
         inFlight = new ConcurrentHashMap<>();
         workers = Executors.newCachedThreadPool();
-        executor = new ThreadPoolEarlyExpirationExecutor(
-                workers,
-                inFlight,
-                null
-        );
+        executor = new ThreadPoolEarlyExpirationExecutor(workers, inFlight, null, 0);
     }
 
     @AfterEach
@@ -331,7 +327,7 @@ class ThreadPoolEarlyExpirationExecutorTest {
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
         ExecutorService pool = Executors.newSingleThreadExecutor();
         ConcurrentHashMap<String, CompletableFuture<Void>> tasks = new ConcurrentHashMap<>();
-        ThreadPoolEarlyExpirationExecutor tested = new ThreadPoolEarlyExpirationExecutor(pool, tasks, registry);
+        ThreadPoolEarlyExpirationExecutor tested = new ThreadPoolEarlyExpirationExecutor(pool, tasks, registry, 0);
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger attempts = new AtomicInteger();

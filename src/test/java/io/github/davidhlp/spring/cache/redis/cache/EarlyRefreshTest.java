@@ -121,7 +121,6 @@ class EarlyRefreshTest {
             assertThat(refresh.evaluate(context(operation)).decision())
                     .isEqualTo(EarlyExpirationDecision.asyncRefresh());
             verify(redis, times(2 * RefreshRetryPolicy.MAX_RETRY_COUNT)).execute(any(RedisCallback.class));
-            assertThat(executor.getActiveCount()).isZero();
             assertThat(registry.get("prerefresh.completed").counter().count()).isEqualTo(1);
             assertThat(executor.getActiveCount()).isZero();
         } finally {
@@ -143,7 +142,7 @@ class EarlyRefreshTest {
             invocation.<Runnable>getArgument(0).run();
             return null;
         }).when(worker).execute(any(Runnable.class));
-        return new ThreadPoolEarlyExpirationExecutor(worker, new ConcurrentHashMap<>(), registry);
+        return new ThreadPoolEarlyExpirationExecutor(worker, new ConcurrentHashMap<>(), registry, 0);
     }
 
     private RedisCacheableOperation asyncOperation() {

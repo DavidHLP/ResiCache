@@ -78,6 +78,12 @@ class RedisProCacheWriterStatisticsTest {
         assertThat(statistics.getMisses()).isEqualTo(1);
         assertThat(statistics.getPuts()).isEqualTo(2);
         assertThat(statistics.getDeletes()).isEqualTo(3);
+
+        writer.clearStatistics(CACHE_NAME);
+        CacheStatistics reset = collector.getCacheStatistics(CACHE_NAME);
+        assertThat(reset.getGets()).isZero();
+        assertThat(reset.getPuts()).isZero();
+        assertThat(reset.getDeletes()).isZero();
     }
 
     @Test

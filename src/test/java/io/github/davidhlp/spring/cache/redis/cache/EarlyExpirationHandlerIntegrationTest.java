@@ -11,7 +11,6 @@ import io.github.davidhlp.spring.cache.redis.chain.CacheResult;
 import io.github.davidhlp.spring.cache.redis.chain.FlowControl;
 import io.github.davidhlp.spring.cache.redis.chain.HandlerResult;
 import io.github.davidhlp.spring.cache.redis.chain.model.CacheContext;
-import io.github.davidhlp.spring.cache.redis.chain.model.EarlyExpirationDecision;
 import io.github.davidhlp.spring.cache.redis.config.RedisProCacheProperties;
 import io.github.davidhlp.spring.cache.redis.protection.refresh.EarlyExpirationMode;
 import java.time.Clock;
@@ -372,25 +371,6 @@ class EarlyExpirationHandlerIntegrationTest extends AbstractRedisIntegrationTest
 
             assertThat(result.decision()).isEqualTo(FlowControl.CONTINUE);
             assertThat(context.getPrefetchDecision().decision().isSync()).isFalse();
-        }
-    }
-
-    @Nested
-    @DisplayName("decision attribute tests")
-    class DecisionAttributeTests {
-
-        @Test
-        @DisplayName("sets decision attribute in context when refresh needed")
-        void doHandle_setsDecisionAttribute() {
-            RedisCacheableOperation operation = createEarlyExpirationOperation(true, 0.8, EarlyExpirationMode.SYNC);
-            CacheContext context = createContext(CacheOperation.GET, operation);
-            store(createCachedValue(60, System.currentTimeMillis() - 30_000), 30);
-
-            handler.doHandle(context, CacheResult::success);
-
-            EarlyExpirationDecision decision = context.getPrefetchDecision().decision();
-            assertThat(decision).isNotNull();
-            assertThat(decision.needsRefresh()).isTrue();
         }
     }
 

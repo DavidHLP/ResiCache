@@ -119,16 +119,6 @@ class ChainObserverTest {
     @DisplayName("ChainTimerChainObserver")
     class TimerTests {
 
-        @Test
-        @DisplayName("no-op seam 时节点计时不落任何出口,不抛异常")
-        void noopSeam_noOp() {
-            ChainObserver observer = new ChainTimerChainObserver(noOpSeam());
-
-            Object scopeToken = observer.onNodeStart(handler, ctx);
-
-            observer.onNodeEnd(handler, ctx, scopeToken, HandlerResult.continueChain());
-        }
-
         /**
          * 回归守卫：关闭路径必须"不保留",而不只是"不发布"。100 个不同 cacheName 若进入
          * timer map,就重现了 metrics 关闭时本不该发生的按 cache 名无界增长。

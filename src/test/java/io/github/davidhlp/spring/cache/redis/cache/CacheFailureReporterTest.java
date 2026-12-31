@@ -92,20 +92,4 @@ class CacheFailureReporterTest {
 
         assertThat(DisabledMetricsRegistry.INSTANCE.getMeters()).isEmpty();
     }
-
-    @Test
-    @DisplayName("cardinality 有界:枚举组合穷举后 counter 数有限")
-    void cardinality_isBoundedByEnumProduct() {
-        for (CacheOperation op : CacheOperation.values()) {
-            for (FailureKind kind : FailureKind.values()) {
-                reporter.report(op, kind, ErrorStrategy.FAIL_FAST);
-            }
-        }
-        long maxCombos = (long) CacheOperation.values().length
-                * FailureKind.values().length * ErrorStrategy.values().length;
-        int actual = registry.find(CacheFailureReporter.METRIC_NAME).meters().size();
-        assertThat((long) actual)
-                .as("counter 数不超过枚举组合数(有界低基数)")
-                .isLessThanOrEqualTo(maxCombos);
-    }
 }

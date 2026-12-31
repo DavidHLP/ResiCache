@@ -31,37 +31,16 @@ class AnnotationPolicySnapshotTest {
                 MethodSnapshot.of(method, SnapshotService.class));
         CacheOperationResolver resolver = new CacheOperationResolver(metadataResolver, register);
 
-        source.getCacheOperations(method, SnapshotService.class);
+        var sourceOperations = source.getCacheOperations(method, SnapshotService.class);
         AnnotationParser.ParsedAnnotations first = register.getSnapshot(method, SnapshotService.class);
         source.getCacheOperations(method, SnapshotService.class);
         AnnotationParser.ParsedAnnotations second = register.getSnapshot(method, SnapshotService.class);
 
         assertThat(parser.invocations()).isEqualTo(1);
         assertThat(second).isSameAs(first);
+        assertThat(sourceOperations).singleElement().isSameAs(first.operations().get(0));
         assertThat(first.policyOperations()).singleElement().isSameAs(
                 resolver.resolve("snapshot-cache", io.github.davidhlp.spring.cache.redis.chain.CacheOperation.GET));
-    }
-
-    @Test
-    @DisplayName("operation source registration is consumed by the policy resolver")
-    void operationSourceRegistrationIsConsumedByPolicyResolver() throws Exception {
-        RedisCacheRegister register = new RedisCacheRegister();
-        RedisCacheOperationSource source = new RedisCacheOperationSource(
-                RedisProCacheProperties.NativeAnnotationMode.SELECTIVE, register);
-        Method method = SnapshotService.class.getMethod("read", String.class);
-        MethodMetadataResolver metadataResolver = Mockito.mock(MethodMetadataResolver.class);
-        when(metadataResolver.capture()).thenReturn(
-                MethodSnapshot.of(method, SnapshotService.class));
-        CacheOperationResolver resolver = new CacheOperationResolver(metadataResolver, register);
-
-        java.util.Collection<CacheOperation> sourceOperations =
-                source.getCacheOperations(method, SnapshotService.class);
-        AnnotationParser.ParsedAnnotations snapshot =
-                register.getSnapshot(method, SnapshotService.class);
-
-        assertThat(sourceOperations).singleElement().isSameAs(snapshot.operations().get(0));
-        assertThat(resolver.resolve("snapshot-cache", io.github.davidhlp.spring.cache.redis.chain.CacheOperation.GET))
-                .isSameAs(snapshot.policyOperations().get(0));
     }
 
     /**

@@ -62,9 +62,16 @@ class ThreadPoolEarlyExpirationExecutor implements RefreshCancellation {
             ExecutorService executorService,
             ConcurrentHashMap<String, CompletableFuture<Void>> inFlight,
             MeterRegistry meterRegistry) {
+        this(executorService, inFlight, meterRegistry, RefreshRetryPolicy.RETRY_DELAY_MS);
+    }
+
+    ThreadPoolEarlyExpirationExecutor(
+            ExecutorService executorService,
+            ConcurrentHashMap<String, CompletableFuture<Void>> inFlight,
+            MeterRegistry meterRegistry, long retryDelayMs) {
         this.executorService = executorService;
         this.inFlight = inFlight;
-        this.retryPolicy = new RefreshRetryPolicy();
+        this.retryPolicy = new RefreshRetryPolicy(retryDelayMs);
 
         try {
             // 初始化 Micrometer 指标（注册逻辑收敛于 RefreshTaskMetrics）

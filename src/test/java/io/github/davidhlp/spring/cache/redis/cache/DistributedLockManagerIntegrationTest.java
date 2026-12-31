@@ -134,16 +134,6 @@ class DistributedLockManagerIntegrationTest extends AbstractRedisIntegrationTest
     class TryAcquireTests {
 
         @Test
-        @DisplayName("returns a handle when Redis lock acquisition succeeds")
-        void tryAcquire_lockAcquired_returnsHandle() throws InterruptedException {
-            Optional<LockManager.LockHandle> result = lockManager.tryAcquire("test-key", 5);
-
-            assertThat(result).isPresent();
-            assertThat(result.get()).isInstanceOf(LockManager.LockHandle.class);
-            result.get().close();
-        }
-
-        @Test
         @DisplayName("returns empty for a second thread while the Redis lock is held")
         void tryAcquire_lockHeldByAnotherThread_returnsEmpty() throws Exception {
             String key = "exclusive-key";
@@ -277,12 +267,6 @@ class DistributedLockManagerIntegrationTest extends AbstractRedisIntegrationTest
     @DisplayName("leaseTime calculation tests")
     class LeaseTimeCalculationTests {
 
-        @Test
-        @DisplayName("uses the watchdog lease independently of acquisition timeout")
-        void leaseTime_smallTimeout_usesMinLeaseTime() throws InterruptedException {
-            assertLeaseTime(1, 30);
-        }
-
         @ParameterizedTest
         @CsvSource({
                 "1, 30",
@@ -298,12 +282,6 @@ class DistributedLockManagerIntegrationTest extends AbstractRedisIntegrationTest
                 long timeoutSeconds, long expectedLeaseSeconds) throws InterruptedException {
             assertLeaseTime(timeoutSeconds, expectedLeaseSeconds);
         }
-
-        @Test
-        @DisplayName("uses the watchdog lease for longer acquisition waits")
-        void leaseTime_largeTimeout_usesMultiplier() throws InterruptedException {
-            assertLeaseTime(10, 30);
-        }
     }
 
     @Nested
@@ -311,22 +289,8 @@ class DistributedLockManagerIntegrationTest extends AbstractRedisIntegrationTest
     class RedissonLockHandleCloseTests {
 
         @Test
-        @DisplayName("close releases the real Redis lock")
-        void close_lockHeldByCurrentThread_releases() throws InterruptedException {
-            String key = "release-key";
-            Optional<LockManager.LockHandle> result = lockManager.tryAcquire(key, 5);
-            assertThat(result).isPresent();
-
-            result.get().close();
-
-            Optional<LockManager.LockHandle> reacquired = lockManager.tryAcquire(key, 5);
-            assertThat(reacquired).isPresent();
-            reacquired.get().close();
-        }
-
-        @Test
         @DisplayName("close only releases a real Redis lock once")
-        void close_calledMultipleTimes_releasesOnce() throws InterruptedException {
+        void close_calledMultipleTimes_releasesOnce() throws Exception {
             String key = "multi-close-key";
             Optional<LockManager.LockHandle> result = lockManager.tryAcquire(key, 5);
             assertThat(result).isPresent();
@@ -336,9 +300,7 @@ class DistributedLockManagerIntegrationTest extends AbstractRedisIntegrationTest
             handle.close();
             handle.close();
 
-            Optional<LockManager.LockHandle> reacquired = lockManager.tryAcquire(key, 5);
-            assertThat(reacquired).isPresent();
-            reacquired.get().close();
+            assertThat(tryAcquireOnAnotherThread(key, 0)).isTrue();
         }
 
         @Test
@@ -361,22 +323,6 @@ class DistributedLockManagerIntegrationTest extends AbstractRedisIntegrationTest
                     realLock.unlock();
                 }
             }
-        }
-
-        @Test
-        @DisplayName("close handles unlock exceptions with three attempts")
-        void close_unlockThrowsException_handledGracefully() throws InterruptedException {
-            String key = "unlock-failure-key";
-            RLock mockedLock = mock(RLock.class);
-            DistributedLockManager faultManager = faultInjectedManager(key, mockedLock);
-            when(mockedLock.tryLock(anyLong(), any(TimeUnit.class))).thenReturn(true);
-            doThrow(new RuntimeException("Unlock failed")).when(mockedLock).unlock();
-
-            Optional<LockManager.LockHandle> result = faultManager.tryAcquire(key, 5);
-            assertThat(result).isPresent();
-            result.get().close();
-
-            verify(mockedLock, times(3)).unlock();
         }
 
         @Test

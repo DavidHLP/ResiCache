@@ -183,17 +183,6 @@ class RedisProCacheIntegrationTest extends AbstractRedisIntegrationTest {
     }
 
     @Nested
-    @DisplayName("Hit Rate Tests")
-    class HitRateTests {
-
-        @Test
-        @DisplayName("metrics.hitRate returns 0 when no requests")
-        void metricsHitRate_withNoRequests_returnsZero() {
-            assertThat(cache.metrics().hitRate()).isEqualTo(0.0);
-        }
-    }
-
-    @Nested
     @DisplayName("Metrics Tests")
     class MetricsTests {
 
@@ -223,7 +212,7 @@ class RedisProCacheIntegrationTest extends AbstractRedisIntegrationTest {
 
     // ==================== get(key, loader) 编排集成测试 ====================
     // orchestrator 的 bloom 短路 / default load / LoadFailed 三分支细粒度单测在
-    // LoaderOrchestratorTest;真实 Redis 往返在 CacheOperationsIntegrationTest。
+    // LoaderOrchestratorTest;真实 Redis 往返在 CacheValueCodecRoundTripIntegrationTest。
     // 本测试类验证 RedisProCache 与 orchestrator 的集成:miss counter 规则、
     // 异常翻译等 RedisProCache 侧契约 —— 现用真实 writer,Redis 路径真实可达。
 

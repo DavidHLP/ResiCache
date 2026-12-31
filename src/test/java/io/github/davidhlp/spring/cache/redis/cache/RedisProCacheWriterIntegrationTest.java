@@ -13,7 +13,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.data.redis.cache.CacheStatisticsCollector;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -52,9 +51,6 @@ class RedisProCacheWriterIntegrationTest extends AbstractRedisIntegrationTest {
 
     @Autowired
     private CacheValueCodec valueCodec;
-
-    @Autowired
-    private CacheStatisticsCollector statistics;
 
     private static final String NAME = "testCache";
     private static final String REDIS_KEY = "testCache::key1";
@@ -110,20 +106,6 @@ class RedisProCacheWriterIntegrationTest extends AbstractRedisIntegrationTest {
             assertThat(stored).isInstanceOf(CachedValue.class);
             assertThat(((CachedValue) stored).getValue()).isEqualTo("value");
             assertThat(redisTemplate.getExpire(REDIS_KEY)).isBetween(1L, 60L);
-        }
-
-        @Test
-        @DisplayName("put persists the value through the chain (SDR entry point)")
-        void put_persistsValue() {
-            byte[] value = valueCodec.toValueBytes("value");
-
-            writer.put(NAME, KEY, value, Duration.ofSeconds(60));
-
-            // 真实:写入经链落盘;CachedValue 包装携带 ttl/createdTime 供提前过期使用
-            assertThat(redisTemplate.hasKey(REDIS_KEY)).isTrue();
-            Object stored = valueOperations.get(REDIS_KEY);
-            assertThat(stored).isInstanceOf(CachedValue.class);
-            assertThat(((CachedValue) stored).getValue()).isEqualTo("value");
         }
     }
 
@@ -196,20 +178,6 @@ class RedisProCacheWriterIntegrationTest extends AbstractRedisIntegrationTest {
             assertThat(redisTemplate.hasKey("testCache::a")).isFalse();
             assertThat(redisTemplate.hasKey("testCache::b")).isFalse();
             assertThat(redisTemplate.hasKey("other::c")).isTrue();
-        }
-    }
-
-    @Nested
-    @DisplayName("clearStatistics() Tests")
-    class ClearStatisticsTests {
-
-        @Test
-        @DisplayName("clearStatistics resets statistics for the cache (real collector, no throw)")
-        void clearStatistics_resetsStatistics() {
-            // statistics.reset 是 SDR 的簿记操作(非 Redis I/O);真实 collector 接受调用且不抛异常
-            writer.clearStatistics(NAME);
-            // 无异常即通过 —— 真实 collector bean 已处理 reset
-            assertThat(statistics).isNotNull();
         }
     }
 }

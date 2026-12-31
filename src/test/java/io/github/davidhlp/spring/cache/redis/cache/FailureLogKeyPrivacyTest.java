@@ -301,7 +301,7 @@ class FailureLogKeyPrivacyTest {
             return null;
         }).when(worker).execute(any(Runnable.class));
         ThreadPoolEarlyExpirationExecutor executor = new ThreadPoolEarlyExpirationExecutor(
-                worker, new ConcurrentHashMap<>(), null);
+                worker, new ConcurrentHashMap<>(), null, 0);
         EarlyRefresh earlyRefresh = new EarlyRefresh(
                 Clock.systemUTC(), executor, redis, valueOperations);
 

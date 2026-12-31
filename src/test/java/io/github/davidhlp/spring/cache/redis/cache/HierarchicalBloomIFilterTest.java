@@ -39,18 +39,6 @@ class HierarchicalBloomIFilterTest {
     class AddTests {
 
         @Test
-        @DisplayName("adds key to both local and remote filters")
-        void add_validKey_addsToBothFilters() {
-            String cacheName = "test-cache";
-            String key = "test-key";
-
-            hierarchicalFilter.add(cacheName, key);
-
-            verify(localFilter).add(cacheName, key);
-            verify(remoteFilter).add(cacheName, key);
-        }
-
-        @Test
         @DisplayName("adds to local filter first then remote")
         void add_order_localFirstThenRemote() {
             String cacheName = "test-cache";
@@ -116,17 +104,6 @@ class HierarchicalBloomIFilterTest {
     @Nested
     @DisplayName("clear")
     class ClearTests {
-
-        @Test
-        @DisplayName("clears both local and remote filters")
-        void clear_clearsBothFilters() {
-            String cacheName = "test-cache";
-
-            hierarchicalFilter.clear(cacheName);
-
-            verify(localFilter).clear(cacheName);
-            verify(remoteFilter).clear(cacheName);
-        }
 
         @Test
         @DisplayName("clears local filter first then remote")

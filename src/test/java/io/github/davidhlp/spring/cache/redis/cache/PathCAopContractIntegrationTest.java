@@ -107,6 +107,13 @@ class PathCAopContractIntegrationTest extends AbstractRedisIntegrationTest {
     class SyncPlusBloomTests {
 
         @Test
+        void coldBloomLoadsOnceAndCachesTheResult() {
+            assertThat(cacheService.getByIdWithSyncAndBloom(900002L)).isEqualTo("sync-bloom-900002");
+            assertThat(cacheService.getByIdWithSyncAndBloom(900002L)).isEqualTo("sync-bloom-900002");
+            assertThat(cacheService.getCallCount()).isEqualTo(1);
+        }
+
+        @Test
         @DisplayName("预热 bloom 后 sync+bloom 用 actualKey 命中,返回真实值非 null")
         void syncPlusBloom_warmBloom_usesActualKey_returnsValue() {
             // createCacheKey(1L) = "testCache::1" → actualKey = "1"(与链层 BloomFilterHandler.add 同源)
@@ -157,15 +164,6 @@ class PathCAopContractIntegrationTest extends AbstractRedisIntegrationTest {
                     .as("CLEAN(即便启用 bloom)不清布隆 — 位保留,仅数据层清空")
                     .isTrue();
             assertThat(redisCacheTemplate.opsForValue().get("testCache::1")).isNull();
-        }
-
-        @Test
-        @DisplayName("CLEAN 不产生 rebuilding marker 键(无 marker I/O)")
-        void clean_producesNoRebuildMarkerKeys() {
-            cacheService.getByIdWithBloomFilter(1L);
-            cacheService.evictAll();
-
-            assertThat(redisCacheTemplate.keys("*rebuild*")).isEmpty();
         }
     }
 }

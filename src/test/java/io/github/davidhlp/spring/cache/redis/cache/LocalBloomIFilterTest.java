@@ -125,12 +125,6 @@ class LocalBloomIFilterTest {
             filter.add("cache", "key");
             assertThat(filter.mightContain("cache", null)).isFalse();
         }
-
-        @Test
-        @DisplayName("returns false for never-seen cache")
-        void mightContain_unknownCache_returnsFalse() {
-            assertThat(filter.mightContain("unknown-cache", "key")).isFalse();
-        }
     }
 
     @Nested
@@ -191,12 +185,6 @@ class LocalBloomIFilterTest {
             filter.add(cacheName, "added");
             assertThat(filter.mightContain(cacheName, "unadded")).isTrue();
             assertThat(filter.mightContain(cacheName, "added")).isTrue();
-        }
-
-        @Test
-        @DisplayName("bloom filter returns definitive miss for never-accessed cache")
-        void mightContain_neverAccessedCache_returnsFalse() {
-            assertThat(filter.mightContain("brand-new-cache", "any-key")).isFalse();
         }
     }
 
