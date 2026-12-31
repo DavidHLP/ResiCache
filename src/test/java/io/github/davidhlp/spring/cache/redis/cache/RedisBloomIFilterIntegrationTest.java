@@ -4,6 +4,7 @@ package io.github.davidhlp.spring.cache.redis.cache;
 
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.util.Arrays;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -16,6 +17,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -56,6 +59,29 @@ class RedisBloomIFilterIntegrationTest extends AbstractRedisIntegrationTest {
             filter.add("test-cache", "test-key");
 
             assertThat(filter.mightContain("test-cache", "test-key")).isTrue();
+        }
+
+        @Test
+        void separatorsInCacheNameAndKeyDoNotAliasPositions() {
+            filter.add("a::b", "c");
+            filter.add("a", "b::c");
+
+            assertThat(redisTemplate.opsForHash().keys("bf:a"))
+                    .containsExactlyInAnyOrderElementsOf(Arrays.stream(config.positionsFor("b::c"))
+                            .mapToObj(String::valueOf).toList());
+        }
+
+        @Test
+        void reusesPositionsAcrossCachesWithoutSharingMembership() {
+            BloomFilterConfig trackedConfig = spy(config);
+            RedisBloomIFilter trackedFilter = new RedisBloomIFilter(redisTemplate, trackedConfig, null);
+            trackedFilter.init();
+
+            trackedFilter.add("first", "key");
+            assertThat(trackedFilter.mightContain("second", "key")).isFalse();
+            trackedFilter.add("second", "key");
+            assertThat(trackedFilter.mightContain("second", "key")).isTrue();
+            verify(trackedConfig).positionsFor("key");
         }
 
         @Test
