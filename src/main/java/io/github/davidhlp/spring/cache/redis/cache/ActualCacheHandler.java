@@ -412,10 +412,10 @@ class ActualCacheHandler extends AbstractCacheHandler {
      */
     private Object resolveStoreValue(CacheContext context) {
         NullDecision nullDecision = context.getNullDecision();
-        if (nullDecision != null && nullDecision.storeValue() != null) {
-            return nullDecision.storeValue();
-        }
-        return context.getDeserializedValue();
+        Object value = nullDecision != null && nullDecision.storeValue() != null
+                ? nullDecision.storeValue() : context.getDeserializedValue();
+        // Spring's binary null marker must not become a polymorphic JSON payload.
+        return CacheValueCodec.isNullDecision(value) ? null : value;
     }
 
     /**

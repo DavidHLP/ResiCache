@@ -59,7 +59,7 @@ class NullValueHandler extends AbstractCacheHandler {
     protected HandlerResult doHandle(CacheContext context, ChainContinuation next) {
         Object deserializedValue = context.getDeserializedValue();
 
-        if (deserializedValue == null) {
+        if (CacheValueCodec.isNullDecision(deserializedValue)) {
             // 空值命中事件计数(覆盖 cacheNullValues=true/false 两种路径)
             safeIncrementSemantic();
             if (!context.policy().cacheNullValues()) {

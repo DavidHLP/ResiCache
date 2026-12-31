@@ -54,6 +54,40 @@ class RedisCacheSemanticsIntegrationTest extends AbstractRedisIntegrationTest {
     class CacheableSemanticsTests {
 
         @Test
+        void cacheable_reusesCachedNull() {
+            assertThat(cacheService.getByIdWithNullCache(0L)).isNull();
+            assertThat(cacheService.getByIdWithNullCache(0L)).isNull();
+            assertThat(cacheService.getCallCount()).isOne();
+        }
+
+        @Test
+        void cacheable_skipsNullWhenDisabled() {
+            assertThat(cacheService.getByIdWithoutNullCache(0L)).isNull();
+            assertThat(cacheService.getByIdWithoutNullCache(0L)).isNull();
+            assertThat(cacheService.getCallCount()).isEqualTo(2);
+            assertThat(redisCacheTemplate.hasKey("testCache::0")).isFalse();
+        }
+
+        @Test
+        void putIfAbsent_cachesNullOnlyWithPolicy(@Autowired MethodMetadataResolver metadata)
+                throws NoSuchMethodException {
+            var cache = cacheManager.getCache("testCache");
+            cache.putIfAbsent(0L, null);
+            assertThat(redisCacheTemplate.hasKey("testCache::0")).isFalse();
+
+            // Register the annotation on a different key, then reuse its policy for the direct cache call.
+            cacheService.getByIdWithNullCache(1L);
+            var method = TestCacheService.class.getMethod("getByIdWithNullCache", Long.class);
+            try (var ignored = metadata.activate(method, TestCacheService.class)) {
+                assertThat(cache.putIfAbsent(0L, null)).isNull();
+            }
+            var existing = cache.putIfAbsent(0L, "replacement");
+            assertThat(existing).isNotNull();
+            assertThat(existing.get()).isNull();
+            assertThat(cache.get(0L).get()).isNull();
+        }
+
+        @Test
         @DisplayName("should cache method result")
         void cacheable_cachesResult() {
             String result1 = cacheService.getById(1L);

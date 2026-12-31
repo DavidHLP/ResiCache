@@ -41,6 +41,8 @@ source changes remain unreleased; publication is tracked in
 
 ### Fixed
 
+- Honor `cacheNullValues` for Spring null markers on writes and `putIfAbsent`.
+  Enabled caches now reuse null results without deserialization failures.
 - Isolate loader and chain-result single-flight futures while retaining the same
   physical lock and local exclusion across entry protocols.
 - Give the built-in lock stack one bounded owner-thread release recovery round

@@ -109,6 +109,12 @@ public class TestCacheService {
         return id > 0 ? "null-cache-value-" + id : null;
     }
 
+    @RedisCacheable(cacheNames = "testCache", key = "#id", cacheNullValues = false)
+    public String getByIdWithoutNullCache(Long id) {
+        callCount.incrementAndGet();
+        return null;
+    }
+
     @RedisCacheable(cacheNames = "testCache", key = "#id", useBloomFilter = true)
     public String getByIdWithBloomFilter(Long id) {
         callCount.incrementAndGet();
