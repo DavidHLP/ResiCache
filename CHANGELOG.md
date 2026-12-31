@@ -39,6 +39,11 @@ source changes remain unreleased; publication is tracked in
 
 ## [Unreleased] — current development
 
+### Performance
+
+- Skip Redis scans for eligible literal cache clears. Missing keys now also
+  require deletion permission (see [cache outcomes](docs/REFERENCE.md#cache-operation-outcomes)).
+
 ### Fixed
 
 - Isolate loader and chain-result single-flight futures while retaining the same

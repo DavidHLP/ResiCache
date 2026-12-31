@@ -169,6 +169,36 @@ class RedisProCacheIntegrationTest extends AbstractRedisIntegrationTest {
     class ClearTests {
 
         @Test
+        void clearLiteralCountsOnlyExistingKeysAndPreservesNeighbors() {
+            cache.put("user:1", "one");
+            cache.put("user:10", "ten");
+            valueOperations.set("other::user:1", CachedValue.of("other", 60));
+            long before = cache.getStatistics().getDeletes();
+
+            cache.clear("user:1");
+            assertThat(redisTemplate.hasKey(NAME + "::user:1")).isFalse();
+            assertThat(cache.getStatistics().getDeletes()).isEqualTo(before + 1);
+
+            cache.clear("user:1");
+            assertThat(cache.getStatistics().getDeletes()).isEqualTo(before + 1);
+            assertThat(redisTemplate.hasKey(NAME + "::user:10")).isTrue();
+            assertThat(redisTemplate.hasKey("other::user:1")).isTrue();
+        }
+
+        @Test
+        void clearEscapedGlobMatchesTheLiteralStar() {
+            cache.put("user:*", "star");
+            cache.put("user:1", "one");
+            cache.put("user:\\*", "escaped");
+
+            cache.clear("user:\\*");
+
+            assertThat(redisTemplate.hasKey(NAME + "::user:*")).isFalse();
+            assertThat(redisTemplate.hasKey(NAME + "::user:1")).isTrue();
+            assertThat(redisTemplate.hasKey(NAME + "::user:\\*")).isTrue();
+        }
+
+        @Test
         @DisplayName("clear removes matching keys from Redis via the real writer")
         void clear_removesFromRedis() {
             valueOperations.set("testCache::a", CachedValue.of("a", 60));
