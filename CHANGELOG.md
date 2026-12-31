@@ -39,6 +39,11 @@ source changes remain unreleased; publication is tracked in
 
 ## [Unreleased] — current development
 
+### Performance
+
+- Allocate local Bloom bitmap pages on first write and release them on clear.
+  Sparse caches retain less memory, with a small page overhead for dense caches.
+
 ### Fixed
 
 - Isolate loader and chain-result single-flight futures while retaining the same
