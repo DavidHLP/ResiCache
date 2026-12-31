@@ -39,11 +39,6 @@ source changes remain unreleased; publication is tracked in
 
 ## [Unreleased] — current development
 
-### Performance
-
-- Skip Redis scans for eligible literal cache clears. Missing keys now also
-  require deletion permission (see [cache outcomes](docs/REFERENCE.md#cache-operation-outcomes)).
-
 ### Fixed
 
 - Isolate loader and chain-result single-flight futures while retaining the same
@@ -106,6 +101,11 @@ source changes remain unreleased; publication is tracked in
 - Declare Micrometer Core as a runtime dependency so a minimal packaged Boot
   consumer can start without Actuator. Metrics publishing remains opt-in;
   Actuator and Redisson remain optional.
+
+### Performance
+
+- Skip Redis scans for eligible literal cache clears. Missing keys now also
+  require deletion permission (see [cache outcomes](docs/REFERENCE.md#cache-operation-outcomes)).
 
 The project is on a **single build line**: Spring Boot
 4.0 / SDR 4.0 / Spring 7 / Java 21 / Redisson 3.50.0. Dual-branch
