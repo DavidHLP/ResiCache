@@ -55,6 +55,9 @@ source changes remain unreleased; publication is tracked in
   including queued work and submissions still being published. Graceful shutdown
   drains accepted work; cancellation remains best-effort for running I/O.
 
+- Stop the serialization migration CLI from requesting more Redis SCAN pages
+  once it has selected `max-keys` actionable keys.
+
 ### Documentation
 
 - Reconcile adoption, configuration fallback, explicit serializer allowlists,

@@ -245,7 +245,8 @@ class SerializationMigrationEngine
     }
 
     private void consume(Cursor<byte[]> cursor, MutableReport report, KeyConsumer consumer) {
-        while (cursor.hasNext() && report.selected < migration.getMaxKeys()) {
+        // hasNext() can issue more SCANs to find the next matching key.
+        while (report.selected < migration.getMaxKeys() && cursor.hasNext()) {
             consumer.accept(cursor.next());
         }
     }
