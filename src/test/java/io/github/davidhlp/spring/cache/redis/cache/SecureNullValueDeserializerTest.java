@@ -1,5 +1,6 @@
 package io.github.davidhlp.spring.cache.redis.cache;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.ByteArrayOutputStream;
 import java.io.ObjectOutputStream;
 import java.io.ObjectInputStream;
@@ -16,6 +17,18 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @DisplayName("SecureNullValueDeserializer seam")
 class SecureNullValueDeserializerTest {
+
+    @Test
+    void codecReturnsIndependentCopiesOfJavaSerializedNullValue() throws Exception {
+        CacheValueCodec codec = new CacheValueCodec(new ObjectMapper());
+        byte[] expected = serialize(NullValue.INSTANCE);
+        byte[] first = codec.toValueBytes(null);
+        assertThat(first).isEqualTo(expected);
+
+        first[0] = 0;
+        assertThat(codec.toValueBytes(NullValue.INSTANCE)).isEqualTo(expected);
+        assertThat(codec.toValueBytes(null)).isEqualTo(expected);
+    }
 
     @Test
     @DisplayName("round-trips Spring NullValue through the allowed Java serialization format")

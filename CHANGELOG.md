@@ -54,6 +54,8 @@ source changes remain unreleased; publication is tracked in
 - Settle all accepted pre-refresh futures on forced or interrupted shutdown,
   including queued work and submissions still being published. Graceful shutdown
   drains accepted work; cancellation remains best-effort for running I/O.
+- Reduce allocations when encoding cached nulls by returning a fresh copy of
+  the lazily serialized Spring `NullValue` bytes.
 
 ### Documentation
 
