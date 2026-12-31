@@ -250,7 +250,7 @@ interface SyncStateAccess {
 
     void exit(String key);
 
-    SyncRegistration publish(String key);
+    SyncRegistration publish(SyncFlightKey key);
 
     void complete(SyncRegistration registration, Object value, Throwable failure);
 
@@ -273,8 +273,26 @@ interface SyncStateAccess {
                           RedisProCacheProperties properties) throws InterruptedException;
 }
 
+/** Publication identity only. Locks, local queues and reentrancy use the original physical key. */
+record SyncFlightKey(Protocol protocol, String key) {
+
+    enum Protocol {
+        VALUE, CHAIN
+    }
+
+    SyncFlightKey {
+        // Preserve the former string concatenation's null handling without copying non-null keys.
+        key = String.valueOf(key);
+    }
+
+    @Override
+    public String toString() {
+        return "SyncFlightKey[protocol=" + protocol + ", keyFingerprint=" + FailureReport.fingerprint(key) + "]";
+    }
+}
+
 /** A single-flight publication returned by the state owner. */
-record SyncRegistration(String key, CompletableFuture<Object> future, boolean leader) {
+record SyncRegistration(SyncFlightKey identity, CompletableFuture<Object> future, boolean leader) {
 }
 
 /**
@@ -283,7 +301,7 @@ record SyncRegistration(String key, CompletableFuture<Object> future, boolean le
  */
 final class SyncState implements SyncStateAccess {
 
-    private final ConcurrentMap<String, CompletableFuture<Object>> inFlight = new ConcurrentHashMap<>();
+    private final ConcurrentMap<SyncFlightKey, CompletableFuture<Object>> inFlight = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, CompletableFuture<Void>> localOnlyTails = new ConcurrentHashMap<>();
     private final ThreadLocal<Set<String>> reentrantKeys = ThreadLocal.withInitial(HashSet::new);
 
@@ -303,7 +321,7 @@ final class SyncState implements SyncStateAccess {
     }
 
     @Override
-    public SyncRegistration publish(String key) {
+    public SyncRegistration publish(SyncFlightKey key) {
         CompletableFuture<Object> mine = new CompletableFuture<>();
         CompletableFuture<Object> existing = inFlight.putIfAbsent(key, mine);
         return existing == null
@@ -324,7 +342,7 @@ final class SyncState implements SyncStateAccess {
     public void cleanup(SyncRegistration registration) {
         if (registration.leader()) {
             // 只移除自己发布的 future,避免误删后一个 leader。
-            inFlight.remove(registration.key(), registration.future());
+            inFlight.remove(registration.identity(), registration.future());
         }
     }
 

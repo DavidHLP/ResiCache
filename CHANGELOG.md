@@ -93,6 +93,9 @@ source changes remain unreleased; publication is tracked in
   regression coverage. Retry must precede same-key reacquisition; no fencing or
   arbitrary-partition recovery guarantee is introduced.
 
+- Avoid copying cache keys when publishing single-flight results. Loader and
+  chain calls still share the physical lock and keep separate results.
+
 - Preserve serialization migration backups across concurrent cutovers: create
   backups only when absent, refuse conflicting bytes, and reuse identical
   backups without extending their TTL. Same-snapshot migrators can complete
