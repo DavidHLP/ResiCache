@@ -14,11 +14,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.serializer.RedisSerializer;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -155,7 +158,7 @@ class RedisBloomIFilterIntegrationTest extends AbstractRedisIntegrationTest {
         void mightContain_exception_returnsTrue() {
             // fault injection — real Redis cannot throw on demand
             RedisTemplate<String, String> throwingTemplate = mock(RedisTemplate.class);
-            when(throwingTemplate.execute(any(RedisCallback.class)))
+            when(throwingTemplate.executePipelined(any(RedisCallback.class), any(RedisSerializer.class)))
                     .thenThrow(new RuntimeException("Redis error"));
             RedisBloomIFilter faultFilter =
                     new RedisBloomIFilter(throwingTemplate, config, null);
@@ -286,18 +289,21 @@ class RedisBloomIFilterIntegrationTest extends AbstractRedisIntegrationTest {
         @SuppressWarnings("unchecked")
         void malformedRepliesFailOpenAndCountOncePerOperation() {
             RedisTemplate<String, Object> template = mock(RedisTemplate.class);
-            when(template.execute(any(RedisCallback.class)))
-                    .thenReturn(null, null, Collections.nCopies(2, null), Collections.nCopies(4, null));
+            when(template.execute(any(RedisCallback.class))).thenReturn(null);
+            when(template.executePipelined(any(RedisCallback.class), eq(RedisSerializer.byteArray())))
+                    .thenReturn(null, Collections.nCopies(2, null), Collections.nCopies(4, null),
+                            Arrays.asList(null, new IllegalStateException(), null));
             SimpleMeterRegistry registry = new SimpleMeterRegistry();
             RedisBloomIFilter faulty = new RedisBloomIFilter(template, config, registry);
             faulty.init();
 
             faulty.add("cache", "key");
-            for (int i = 0; i < 3; i++) {
+            for (int i = 0; i < 4; i++) {
                 assertThat(faulty.mightContain("cache", "key")).isTrue();
             }
             assertThat(registry.get("bloomsift.add.failures").counter().count()).isEqualTo(1);
-            assertThat(registry.get("bloomsift.check.failures").counter().count()).isEqualTo(3);
+            assertThat(registry.get("bloomsift.check.failures").counter().count()).isEqualTo(4);
+            verify(template, times(4)).executePipelined(any(RedisCallback.class), eq(RedisSerializer.byteArray()));
         }
     }
 }

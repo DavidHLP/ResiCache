@@ -32,12 +32,12 @@ copied. Defaults already supply localhost and port 6379, so setting only
 `spring.data.redis.host` does not redirect the default Redisson connection.
 Cluster and Sentinel use the library node/ACL configuration directly.
 
-For the built-in Redis Bloom filter, allow `HMGET` (previously `HGET`),
-`HSET`, and `DEL` on the Bloom key prefix. Update command-specific ACLs
-before rollout and retain `HGET` while older instances run. Each check or
-add targets one cache hash in one command, including on Cluster. Existing
-decimal position fields and raw `1` markers need no migration. Failed checks
-return a possible match and increment `bloomsift.check.failures` when metered.
+The built-in Redis Bloom filter uses `HGET`, `HSET`, and `DEL` on the Bloom
+key prefix. Each add uses one multi-field `HSET`. Checks pipeline one
+`HGET` per position to preserve existing ACLs. With default Lettuce settings
+each check can open a dedicated TCP connection. Decimal position fields and
+raw `1` markers need no migration. Failed checks return a possible match
+and increment `bloomsift.check.failures` when metered.
 
 When Redisson is on the classpath, the library creates a client at startup
 unless one already exists, even if no annotation uses synchronization. Omitting

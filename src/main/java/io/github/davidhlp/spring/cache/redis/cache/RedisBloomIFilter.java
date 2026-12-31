@@ -17,11 +17,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.connection.RedisClusterConnection;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.serializer.RedisSerializer;
 
 /**
  * 基于Redis的布隆过滤器实现。
  *
- * <p>Each add or check uses one raw hash command, independent of the cache value serializer.
+ * <p>Adds use one multi-field HSET. Checks pipeline HGETs and read raw marker bytes.
  * <p>异常处理：所有异常都会被记录并通过 Micrometer 指标监控。
  */
 @Slf4j
@@ -101,21 +102,26 @@ class RedisBloomIFilter implements BloomIFilter {
         try {
             int[] positions = hashPositionCache.get(key, config::positionsFor);
 
-            byte[][] fields = new byte[positions.length][];
-            for (int i = 0; i < positions.length; i++) {
-                fields[i] = Integer.toString(positions[i]).getBytes();
+            // Preserve HGET-only read ACLs and bypass the cache value serializer for raw markers.
+            byte[] hashKey = bloomKey.getBytes();
+            List<Object> values = redisTemplate.executePipelined((RedisCallback<Object>) connection -> {
+                for (int position : positions) {
+                    connection.hashCommands().hGet(hashKey, Integer.toString(position).getBytes());
+                }
+                return null;
+            }, RedisSerializer.byteArray());
+            if (values == null || values.size() != positions.length) {
+                throw new IllegalStateException("Invalid Bloom HGET reply count");
             }
-            List<byte[]> values = redisTemplate.execute((RedisCallback<List<byte[]>>) connection ->
-                    connection.hashCommands().hMGet(bloomKey.getBytes(), fields));
-            if (values == null || values.size() != fields.length) {
-                throw new IllegalStateException("Invalid Bloom HMGET reply");
-            }
-            for (byte[] value : values) {
+            boolean present = true;
+            for (Object value : values) {
                 if (value == null) {
-                    return false;
+                    present = false;
+                } else if (!(value instanceof byte[])) {
+                    throw new IllegalStateException("Invalid Bloom HGET reply");
                 }
             }
-            return true;
+            return present;
         } catch (Exception e) {
             FailureReport.error(log, "Bloom filter check failed", cacheName, null, e);
             if (checkFailureCounter != null) {

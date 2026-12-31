@@ -9,8 +9,11 @@ import ch.qos.logback.core.read.ListAppender;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.data.redis.serializer.RedisSerializer;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 
@@ -73,8 +76,7 @@ class BloomFailureLogKeyPrivacyTest {
                     null);
             filter.init();
             doThrow(new RuntimeException("redis down"))
-                    .when(template).execute(
-                            org.mockito.ArgumentMatchers.<org.springframework.data.redis.core.RedisCallback<Object>>any());
+                    .when(template).executePipelined(any(RedisCallback.class), any(RedisSerializer.class));
 
             filter.mightContain(CACHE, SECRET_KEY);
 
