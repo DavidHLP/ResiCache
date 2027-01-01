@@ -142,13 +142,21 @@ options are recorded in [`COMPATIBILITY.md`](../COMPATIBILITY.md).
 | GET | Redis failure degrades to a miss while retaining internal failure data and logging the failure |
 | PUT | typed runtime failure with the original cause on cache-operation failure |
 | PUT_IF_ABSENT | typed runtime failure on failure; it does not become an existing/null result |
-| CLEAN / `allEntries=true` eviction | typed failure boundary, while SCAN plus batched deletion can be partial/non-atomic |
+| CLEAN / `allEntries=true` eviction | typed failure on error. Pattern scans with batched deletion can be partial and non-atomic |
 | REMOVE | observable best-effort removal; removal failure does not throw through the operation |
 | read-through with successful loader | returns the loaded value on write-back `RuntimeException` except `IllegalArgumentException`; the warning is redacted. Write-back `IllegalArgumentException`, `Error` and other throwables produce a failed load |
 | read-through with failed loader | surfaces the Spring `Cache.ValueRetrievalException` path with the documented diagnostic handling |
 
 This table summarizes current source behavior and focused tests; update it when
 the operation contract changes.
+
+`RedisCache.clear(pattern)` skips `SCAN` for a literal key on a non-Cluster
+connection outside pipelines and transactions with UTF-8 as the JVM default.
+The entire encoded pattern, including any prefix, must contain none of
+`*`, `?`, `[`, or `\`. Other patterns, including escaped globs and
+`clear()`'s wildcard, keep the scan path.
+The direct path attempts `UNLINK` (with `DEL` fallback) even for an absent key.
+Redis ACLs must permit deletion in that case too. Only actual deletions count.
 
 ## Early-refresh outcomes
 
