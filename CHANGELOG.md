@@ -61,6 +61,8 @@ source changes remain unreleased; publication is tracked in
   key-generator and manager/resolver defaults across operations and policies.
   Real AOP/Redis tests cover concurrent default-only class/method declarations
   and fail-closed behavior without a synchronization backend.
+- Emit the local-only sync degradation warning once per `SyncSupport` instance
+  while that mode persists, on the first operation with WARN enabled.
 
 - Settle all accepted pre-refresh futures on forced or interrupted shutdown,
   including queued work and submissions still being published. Graceful shutdown

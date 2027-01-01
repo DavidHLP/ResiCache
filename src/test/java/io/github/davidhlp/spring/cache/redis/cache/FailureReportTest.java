@@ -17,8 +17,10 @@ import io.github.davidhlp.spring.cache.redis.chain.observer.ChainObserver;
 import io.github.davidhlp.spring.cache.redis.config.RedisProCacheProperties;
 import io.github.davidhlp.spring.cache.redis.protection.bloom.filter.BloomIFilter;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -208,21 +210,77 @@ class FailureReportTest {
     }
 
     @Test
-    @DisplayName("站点 SyncSupport:local-only 降级 WARN 可关联且不含 raw key")
-    void syncSupportLocalOnly_reportsFingerprint() {
+    @DisplayName("Local-only sync warns once across keys and roles per SyncSupport instance")
+    void localOnlyWarnsOncePerState() {
         RedisProCacheProperties properties = new RedisProCacheProperties();
         properties.getSyncLock().setLocalOnly(true);
-        // 降级 WARN 走角色自己的 logger(Leader 持 key 上下文),不是 SyncSupport 的 logger。
-        try (Capture capture = new Capture(SyncRole.class.getName() + "$Leader")) {
-            SyncSupport support = new SyncSupport(new ArrayList<>(), properties);
+        try (Capture leader = new Capture(SyncRole.Leader.class.getName());
+             Capture exclusive = new Capture(SyncRole.Exclusive.class.getName())) {
+            SyncSupport support = new SyncSupport(List.of(), properties);
 
             assertThat(support.executeSync(SECRET_KEY, () -> "v", 5)).isEqualTo("v");
+            assertThat(support.executeExclusive("other", () -> "w", 5)).isEqualTo("w");
+            assertThat(support.executeSync("third", () -> "x", 5)).isEqualTo("x");
 
-            assertThat(capture.events(Level.WARN)).isNotEmpty();
-            assertThat(capture.highLevelText())
+            assertThat(exclusive.events(Level.WARN)).isEmpty();
+            assertThat(leader.events(Level.WARN)).hasSize(1);
+            assertThat(leader.highLevelText())
                     .contains("protection.degraded=local-only")
                     .contains("keyFingerprint=" + FailureReport.fingerprint(SECRET_KEY))
                     .doesNotContain(SECRET_KEY);
+
+            new SyncSupport(List.of(), properties).executeExclusive(SECRET_KEY, () -> "v", 5);
+            assertThat(exclusive.events(Level.WARN)).hasSize(1);
+        }
+    }
+
+    @Test
+    void localOnlyWarnsOnFirstEnabledRoleAndAgainAfterFailFast() {
+        RedisProCacheProperties properties = new RedisProCacheProperties();
+        properties.getSyncLock().setLocalOnly(true);
+        SyncSupport support = new SyncSupport(List.of(), properties);
+        try (Capture leader = new Capture(SyncRole.Leader.class.getName());
+             Capture exclusive = new Capture(SyncRole.Exclusive.class.getName())) {
+            leader.logger.setLevel(Level.ERROR);
+            support.executeSync("muted", () -> "v", 5);
+            support.executeExclusive(SECRET_KEY, () -> "w", 5);
+            assertThat(exclusive.events(Level.WARN)).hasSize(1);
+            assertThat(exclusive.highLevelText())
+                    .contains("keyFingerprint=" + FailureReport.fingerprint(SECRET_KEY))
+                    .doesNotContain(SECRET_KEY);
+
+            leader.logger.setLevel(Level.WARN);
+            support.executeSync("other", () -> "v", 5);
+            assertThat(leader.events(Level.WARN)).isEmpty();
+            properties.getSyncLock().setLocalOnly(false);
+            assertThatThrownBy(() -> support.executeSync(SECRET_KEY, () -> "v", 5))
+                    .isInstanceOf(IllegalStateException.class).hasMessageNotContaining(SECRET_KEY);
+            properties.getSyncLock().setLocalOnly(true);
+            support.executeSync(SECRET_KEY, () -> "v", 5);
+            assertThat(leader.events(Level.WARN)).hasSize(1);
+        }
+    }
+
+    @Test
+    void concurrentLocalOnlyRolesShareOneWarning() throws Exception {
+        RedisProCacheProperties properties = new RedisProCacheProperties();
+        properties.getSyncLock().setLocalOnly(true);
+        SyncSupport support = new SyncSupport(List.of(), properties);
+        CyclicBarrier start = new CyclicBarrier(2);
+        try (Capture leader = new Capture(SyncRole.Leader.class.getName());
+             Capture exclusive = new Capture(SyncRole.Exclusive.class.getName());
+             var workers = Executors.newFixedThreadPool(2)) {
+            var read = workers.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return support.executeSync("read", () -> 1, 5);
+            });
+            var write = workers.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return support.executeExclusive("write", () -> 2, 5);
+            });
+            assertThat(read.get(10, TimeUnit.SECONDS)).isEqualTo(1);
+            assertThat(write.get(10, TimeUnit.SECONDS)).isEqualTo(2);
+            assertThat(leader.events(Level.WARN).size() + exclusive.events(Level.WARN).size()).isOne();
         }
     }
 

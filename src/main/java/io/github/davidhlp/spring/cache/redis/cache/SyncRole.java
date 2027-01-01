@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import lombok.extern.slf4j.Slf4j;
@@ -286,6 +287,7 @@ final class SyncState implements SyncStateAccess {
     private final ConcurrentMap<String, CompletableFuture<Object>> inFlight = new ConcurrentHashMap<>();
     private final ConcurrentMap<String, CompletableFuture<Void>> localOnlyTails = new ConcurrentHashMap<>();
     private final ThreadLocal<Set<String>> reentrantKeys = ThreadLocal.withInitial(HashSet::new);
+    private final AtomicBoolean localOnlyWarned = new AtomicBoolean();
 
     @Override
     public boolean isReentrant(String key) {
@@ -357,14 +359,20 @@ final class SyncState implements SyncStateAccess {
                                  Supplier<T> work,
                                  List<LockManager> distributedManagers,
                                  RedisProCacheProperties properties) throws InterruptedException {
-        if (distributedManagers.isEmpty()) {
-            if (properties.getSyncLock().isLocalOnly()) {
+        boolean noBackend = distributedManagers.isEmpty();
+        if (noBackend && properties.getSyncLock().isLocalOnly()) {
+            if (!localOnlyWarned.get() && log.isWarnEnabled() && localOnlyWarned.compareAndSet(false, true)) {
                 FailureReport.warn(log,
                         "protection.degraded=local-only: sync=true 但无分布式锁后端, "
                                 + "已按 local-only=true 降级为单 JVM 同步",
                         null, key);
-                return executeLocalOnly(key, timeout, work);
             }
+            return executeLocalOnly(key, timeout, work);
+        }
+        if (localOnlyWarned.get()) {
+            localOnlyWarned.set(false);
+        }
+        if (noBackend) {
             // Key-privacy contract: exception message omits raw key.
             throw new IllegalStateException(
                     "sync=true 已声明但无分布式锁后端 (无 RedissonClient / LockManager bean)。"
