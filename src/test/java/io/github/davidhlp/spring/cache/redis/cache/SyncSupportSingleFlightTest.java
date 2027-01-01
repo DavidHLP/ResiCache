@@ -110,7 +110,8 @@ class SyncSupportSingleFlightTest {
                 ex.submit(() -> {
                     try {
                         callersReady.countDown();
-                        Object r = support.executeSync("shared-key", () -> {
+                        String key = "chain:value:".repeat(1024);
+                        Object r = support.executeSync(key, () -> {
                             loaderCount.incrementAndGet();
                             leaderThread.set(Thread.currentThread());
                             leaderStarted.countDown();

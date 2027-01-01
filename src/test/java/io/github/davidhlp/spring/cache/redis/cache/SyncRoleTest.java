@@ -24,7 +24,8 @@ class SyncRoleTest {
     @DisplayName("leader publishes, follower joins, then complete and cleanup run in order")
     void leaderLifecycle_publishesFollowerJoinsCompletesAndCleansUp() throws Exception {
         RecordingState state = new RecordingState();
-        SyncRegistration registration = state.publish("lifecycle-key");
+        SyncRegistration registration = state.publish(
+                new SyncFlightKey(SyncFlightKey.Protocol.VALUE, "lifecycle-key"));
         RedisProCacheProperties properties = localOnlyProperties();
         CountDownLatch loaderStarted = new CountDownLatch(1);
         CountDownLatch releaseLoader = new CountDownLatch(1);
@@ -87,7 +88,8 @@ class SyncRoleTest {
     @DisplayName("leader lifecycle fires enter/complete/exit/cleanup exactly once per publication")
     void leaderLifecycle_runsEachPublicationStepExactlyOnce() {
         RecordingState state = new RecordingState();
-        SyncRegistration registration = state.publish("once-key");
+        SyncRegistration registration = state.publish(
+                new SyncFlightKey(SyncFlightKey.Protocol.VALUE, "once-key"));
 
         String value = new SyncRole.Leader<>(
                 "once-key",
@@ -105,6 +107,28 @@ class SyncRoleTest {
         assertThat(state.completeCount).isEqualTo(1);
         assertThat(state.exitCount).isEqualTo(1);
         assertThat(state.cleanupCount).isEqualTo(1);
+    }
+
+    @Test
+    void publicationReusesKeyAndStaleCleanupCannotRemoveTheNextFlight() {
+        var state = new SyncState();
+        String key = "chain:value:" + "x".repeat(8192);
+        var identity = new SyncFlightKey(SyncFlightKey.Protocol.VALUE, key);
+        var first = state.publish(identity);
+        assertThat(first.identity().key()).isSameAs(key);
+        assertThat(first.toString()).doesNotContain(key);
+
+        state.cleanup(first);
+        var next = state.publish(identity);
+        assertThat(next.leader()).isTrue();
+        state.cleanup(first);
+        assertThat(state.publish(identity).future()).isSameAs(next.future());
+    }
+
+    @Test
+    void nullPublicationKeyRetainsStringConcatenationSemantics() {
+        assertThat(new SyncFlightKey(SyncFlightKey.Protocol.VALUE, null))
+                .isEqualTo(new SyncFlightKey(SyncFlightKey.Protocol.VALUE, "null"));
     }
 
     private static RedisProCacheProperties localOnlyProperties() {
@@ -127,8 +151,6 @@ class SyncRoleTest {
     private static final class RecordingState implements SyncStateAccess {
         private final List<String> events = new ArrayList<>();
         private final CountDownLatch completionObserved = new CountDownLatch(1);
-        private final CompletableFuture<Object> future = new CompletableFuture<>();
-        private final SyncRegistration registration = new SyncRegistration("lifecycle-key", future, true);
         private int enterCount;
         private int completeCount;
         private int exitCount;
@@ -152,9 +174,9 @@ class SyncRoleTest {
         }
 
         @Override
-        public SyncRegistration publish(String key) {
+        public SyncRegistration publish(SyncFlightKey key) {
             events.add("publish");
-            return registration;
+            return new SyncRegistration(key, new CompletableFuture<>(), true);
         }
 
         @Override
