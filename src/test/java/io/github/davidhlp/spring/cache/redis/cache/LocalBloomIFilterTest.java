@@ -5,12 +5,16 @@ package io.github.davidhlp.spring.cache.redis.cache;
 
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.BitSet;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.springframework.test.util.ReflectionTestUtils;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -26,6 +30,77 @@ class LocalBloomIFilterTest {
     void setUp() {
         config = new BloomFilterConfig("test:", 1024, 3, 100);
         filter = new LocalBloomIFilter(config);
+    }
+
+    private static LocalBloomIFilter indexedFilter(int bits) {
+        return new LocalBloomIFilter(new BloomFilterConfig("test:", bits, 1, 100) {
+            @Override
+            int[] positionsFor(String key) {
+                return new int[]{Integer.parseInt(key)};
+            }
+        });
+    }
+
+    @Test
+    void wordAndPageBoundariesMatchBitSet() {
+        int[] positions = {0, 63, 64, 4095, 4096, 4097, 8192};
+        filter = indexedFilter(8193);
+        BitSet expected = new BitSet();
+        for (int position : positions) {
+            filter.add("a", Integer.toString(position));
+            expected.set(position);
+            for (int probe : positions) {
+                assertThat(filter.mightContain("a", Integer.toString(probe))).isEqualTo(expected.get(probe));
+            }
+        }
+        filter.add("b", "8192");
+        assertThat(filter.mightContain("b", "0")).isFalse();
+        filter.clear("a");
+        for (int position : positions) {
+            assertThat(filter.mightContain("a", Integer.toString(position))).isFalse();
+        }
+        assertThat(filter.mightContain("b", "8192")).isTrue();
+        assertThat(new BloomSupport(filter).definiteMiss("a", "0")).isFalse();
+    }
+
+    @Test
+    void denseMembershipMatchesBitSetIncludingFalsePositives() {
+        config = new BloomFilterConfig("test:", 8193, 3, 100);
+        filter = new LocalBloomIFilter(config);
+        BitSet expected = new BitSet();
+        for (int i = 0; i < 4096; i++) {
+            String key = "key-" + i;
+            filter.add("cache", key);
+            Arrays.stream(config.positionsFor(key)).forEach(expected::set);
+        }
+        for (int i = 0; i < 8192; i++) {
+            String key = "key-" + i;
+            boolean present = Arrays.stream(config.positionsFor(key)).allMatch(expected::get);
+            assertThat(filter.mightContain("cache", key)).as(key).isEqualTo(present);
+        }
+    }
+
+    @Test
+    void maximumBitSizeAcceptsLastIndex() {
+        filter = indexedFilter(Integer.MAX_VALUE);
+        String last = Integer.toString(Integer.MAX_VALUE - 1);
+        filter.add("cache", last);
+        assertThat(filter.mightContain("cache", last)).isTrue();
+        filter.clear("cache");
+        assertThat(filter.mightContain("cache", last)).isFalse();
+    }
+
+    @Test
+    void allocatesOnlyTheShortFinalPageAndReleasesItOnClear() {
+        filter = indexedFilter(4097);
+        filter.add("cache", "4096");
+        assertThat(filter.mightContain("cache", "0")).isFalse();
+        Map<?, ?> filters = (Map<?, ?>) ReflectionTestUtils.getField(filter, "localFilters");
+        long[][] pages = (long[][]) filters.get("cache");
+        assertThat(pages[0]).isNull();
+        assertThat(pages[1]).hasSize(1);
+        filter.clear("cache");
+        assertThat(pages[1]).isNull();
     }
 
     @Nested
@@ -193,8 +268,36 @@ class LocalBloomIFilterTest {
     class ThreadSafetyTests {
 
         @Test
+        void clearDoesNotLoseAnInFlightWrite() throws Exception {
+            CompletableFuture<Void> started = new CompletableFuture<>();
+            CompletableFuture<Void> resume = new CompletableFuture<>();
+            filter = new LocalBloomIFilter(new BloomFilterConfig("test:", 4097, 1, 100) {
+                @Override
+                int[] positionsFor(String key) {
+                    if (key.equals("new")) {
+                        started.complete(null);
+                        resume.orTimeout(5, TimeUnit.SECONDS).join();
+                        return new int[]{4096};
+                    }
+                    return new int[]{0};
+                }
+            });
+            filter.add("cache", "old");
+            try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
+                Future<?> writer = worker.submit(() -> filter.add("cache", "new"));
+                started.get(5, TimeUnit.SECONDS);
+                filter.clear("cache");
+                resume.complete(null);
+                writer.get(5, TimeUnit.SECONDS);
+            }
+            assertThat(filter.mightContain("cache", "old")).isFalse();
+            assertThat(filter.mightContain("cache", "new")).isTrue();
+        }
+
+        @Test
         @DisplayName("concurrent add and mightContain operations do not cause exceptions")
         void concurrentOperations_safe() throws Exception {
+            filter = new LocalBloomIFilter(new BloomFilterConfig("test:", 65537, 3, 100));
             String cacheName = "concurrent-cache";
             int threadCount = 10;
             int operationsPerThread = 100;
