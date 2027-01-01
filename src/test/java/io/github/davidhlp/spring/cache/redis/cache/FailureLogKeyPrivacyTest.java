@@ -306,7 +306,7 @@ class FailureLogKeyPrivacyTest {
                 Clock.systemUTC(), executor, redis, valueOperations);
 
         try (Capture capture = new Capture(ThreadPoolEarlyExpirationExecutor.class)) {
-            executor.submit(SECRET_KEY, () -> earlyRefresh.performAsyncRefresh(SECRET_KEY, null));
+            executor.submit(SECRET_KEY, () -> earlyRefresh.performAsyncRefresh(SECRET_KEY, 1L));
             assertThat(capture.warnErrorText())
                     .contains("Async early-expiration failed after all retries")
                     .contains("keyFingerprint=" + FailureReport.fingerprint(SECRET_KEY))
