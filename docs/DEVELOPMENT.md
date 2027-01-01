@@ -134,7 +134,7 @@ classification, and the gate allows only the expected downstream skips.
 The no-Docker unit job packages one `core-candidate` artifact (JAR, sources,
 Javadoc, POM, checksums and commit/run manifest) after unit tests pass. Consumer,
 benchmark and dependency checks use it while the full build runs on the same
-commit. The full build uses Ryuk, executes every integration test and enforces
+commit. The full build uses Ryuk and two Surefire JVMs to run all tests. It enforces
 70% line / 40% branch coverage. It skips duplicate Javadoc generation.
 The candidate is eligible for publication only after the verification gate passes.
 The JMH storage round-trip is a bounded protocol smoke,
