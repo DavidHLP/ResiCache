@@ -174,7 +174,7 @@ class RedisCacheSemanticsIntegrationTest extends AbstractRedisIntegrationTest {
     }
 
     @Nested
-    @DisplayName("CLEAN/GET race 与多上下文(marker-free)")
+    @DisplayName("CLEAN and GET with Bloom enabled")
     class CleanGetRaceTests {
         /**
          * 同一 key:CLEAN 并发于 GET —— loader 永不因空 Bloom 被短路。
@@ -241,37 +241,17 @@ class RedisCacheSemanticsIntegrationTest extends AbstractRedisIntegrationTest {
             CLEANED
         }
 
-        /**
-         * 两个独立缓存上下文共享同一 Redis —— CLEAN 只影响自身上下文的数据层。
-         *
-         * <p>上下文 A 预热 key 并经 {@link BloomSupport} 回填;上下文 B 对同 key 的 GET
-         * 走真实 loader 路径。断言 B 的 loader 可达(CLEAN/Bloom 无跨上下文阻断),
-         * 且无任何 marker 键。
-         */
         @Test
-        @DisplayName("independent cache contexts share Redis; bloom does not block across them")
-        void independentContexts_shareRedisWithoutMarker() {
-            org.springframework.cache.Cache cacheA = cacheManager.getCache("testCache");
-            org.springframework.cache.Cache cacheB = cacheManager.getCache("testCache");
-            assertThat(cacheA).isNotNull();
-            assertThat(cacheB).isNotNull();
-
-            // 上下文 A:直接写入数据层 + 布隆回填(模拟数据源已存在)
-            cacheA.put("race-key", "from-A");
+        void clearRemovesCacheDataButPreservesBloomMembership() {
+            var cache = cacheManager.getCache("testCache");
+            cache.put("race-key", "value");
             bloomSupport.add("testCache", "race-key");
-            assertThat(redisCacheTemplate.opsForValue().get("testCache::race-key")).isNotNull();
+            assertThat(cache.get("race-key", String.class)).isEqualTo("value");
 
-            // 上下文 B:同一 Redis 上读取 — 命中 A 写入的数据
-            org.springframework.cache.Cache.ValueWrapper hit =
-                    cacheB.get("race-key");
-            assertThat(hit).isNotNull();
-            assertThat(hit.get()).isEqualTo("from-A");
+            cache.clear();
 
-            // 上下文 B 的 CLEAN 只清数据层,不触碰布隆、不产生 marker
-            cacheB.clear();
-            assertThat(redisCacheTemplate.opsForValue().get("testCache::race-key")).isNull();
+            assertThat(valueOps.get("testCache::race-key")).isNull();
             assertThat(bloomSupport.mightContain("testCache", "race-key")).isTrue();
-            assertThat(redisCacheTemplate.keys("*rebuild*")).isEmpty();
         }
     }
 }

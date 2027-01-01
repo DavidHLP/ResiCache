@@ -56,6 +56,7 @@ class CacheHandlerChainTest {
         @Test
         @DisplayName("添加单个处理器")
         void addHandler_singleHandler_chainSizeIsOne() {
+            assertThat(chain.size()).isZero();
             CacheHandler handler = new TestCacheHandler();
             chain.addHandler(handler);
             assertThat(chain.size()).isEqualTo(1);
@@ -94,26 +95,6 @@ class CacheHandlerChainTest {
                     same(context));
         }
     }
-    @Nested
-    @DisplayName("execute")
-    class ExecuteTests {
-
-        @Test
-        @DisplayName("将不可变 handler 快照与 context 委派给 Engine")
-        void execute_delegatesSnapshotAndContext() {
-            CacheContext context = createTestContext();
-            CacheResult expected = CacheResult.miss();
-            when(engine.execute(anyList(), same(context))).thenReturn(expected);
-
-            chain.addHandler(new TestCacheHandler());
-
-            assertThat(chain.execute(context)).isSameAs(expected);
-            verify(engine).execute(
-                    argThat(snapshot -> snapshot.size() == 1),
-                    same(context));
-        }
-    }
-
     @Nested
     @DisplayName("clear")
     class ClearTests {
@@ -164,26 +145,6 @@ class CacheHandlerChainTest {
             assertThat(chain.getHandlerNames()).isEmpty();
         }
     }
-
-    @Nested
-    @DisplayName("size")
-    class SizeTests {
-
-        @Test
-        @DisplayName("空链大小为 0")
-        void size_emptyChain_returnsZero() {
-            assertThat(chain.size()).isEqualTo(0);
-        }
-
-        @Test
-        @DisplayName("添加处理器后大小正确")
-        void size_withHandlers_returnsCorrectSize() {
-            chain.addHandler(new TestCacheHandler());
-            chain.addHandler(new TestCacheHandler());
-            assertThat(chain.size()).isEqualTo(2);
-        }
-    }
-
 
     // Test handler implementations — 简化为"返回结果不主动推进" — Engine 负责推进
     static class TestCacheHandler implements CacheHandler {

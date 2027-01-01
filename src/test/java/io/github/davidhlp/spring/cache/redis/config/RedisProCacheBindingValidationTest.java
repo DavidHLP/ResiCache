@@ -3,6 +3,8 @@ package io.github.davidhlp.spring.cache.redis.config;
 
 
 
+import java.time.Duration;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -51,7 +53,25 @@ class RedisProCacheBindingValidationTest {
         @Test
         @DisplayName("默认属性启动通过(无 violation)")
         void defaults_bootClean() {
-            runner().run(context -> assertThat(context).hasNotFailed());
+            runner().run(context -> {
+                assertThat(context).hasNotFailed();
+                var properties = context.getBean(RedisProCacheProperties.class);
+                assertThat(properties.getDefaultTtl()).isEqualTo(Duration.ofMinutes(30));
+                var refresh = properties.getEarlyExpiration();
+                assertThat(refresh.getPoolSize()).isEqualTo(2);
+                assertThat(refresh.getMaxPoolSize()).isEqualTo(10);
+                assertThat(refresh.getQueueCapacity()).isEqualTo(100);
+                assertThat(properties.getSyncLock().getTimeout()).isEqualTo(3000L);
+                assertThat(properties.getSyncLock().getUnit()).isEqualTo(TimeUnit.MILLISECONDS);
+                var redisson = properties.getRedisson();
+                assertThat(redisson.getConnectionPoolSize()).isEqualTo(64);
+                assertThat(redisson.getConnectionMinimumIdleSize()).isEqualTo(10);
+                assertThat(redisson.getIdleConnectionTimeout()).isEqualTo(10000);
+                assertThat(redisson.getConnectTimeout()).isEqualTo(10000);
+                assertThat(redisson.getTimeout()).isEqualTo(3000);
+                assertThat(redisson.getRetryAttempts()).isEqualTo(3);
+                assertThat(redisson.getRetryInterval()).isEqualTo(1500);
+            });
         }
 
         @Test
@@ -61,8 +81,28 @@ class RedisProCacheBindingValidationTest {
                     "resi-cache.bloom.bit-size=1024",
                     "resi-cache.bloom.hash-functions=5",
                     "resi-cache.redis.mode=single",
-                    "resi-cache.redis.port=6380")
-                    .run(context -> assertThat(context).hasNotFailed());
+                    "resi-cache.redis.port=6380",
+                    "resi-cache.default-ttl=1h",
+                    "resi-cache.disabled-handlers[0]=early-expiration",
+                    "resi-cache.early-expiration.pool-size=4",
+                    "resi-cache.early-expiration.max-pool-size=20",
+                    "resi-cache.early-expiration.queue-capacity=200",
+                    "resi-cache.sync-lock.timeout=5",
+                    "resi-cache.sync-lock.unit=seconds",
+                    "resi-cache.redisson.connection-pool-size=128")
+                    .run(context -> {
+                        assertThat(context).hasNotFailed();
+                        var properties = context.getBean(RedisProCacheProperties.class);
+                        assertThat(properties.getDefaultTtl()).isEqualTo(Duration.ofHours(1));
+                        assertThat(properties.getDisabledHandlers()).containsExactly("early-expiration");
+                        var refresh = properties.getEarlyExpiration();
+                        assertThat(refresh.getPoolSize()).isEqualTo(4);
+                        assertThat(refresh.getMaxPoolSize()).isEqualTo(20);
+                        assertThat(refresh.getQueueCapacity()).isEqualTo(200);
+                        assertThat(properties.getSyncLock().getTimeout()).isEqualTo(5L);
+                        assertThat(properties.getSyncLock().getUnit()).isEqualTo(TimeUnit.SECONDS);
+                        assertThat(properties.getRedisson().getConnectionPoolSize()).isEqualTo(128);
+                    });
         }
 
         @Test

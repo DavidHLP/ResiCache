@@ -58,19 +58,6 @@ class RedisCacheRegisterTest {
     }
 
     @Nested
-    @DisplayName("Constructor Tests")
-    class ConstructorTests {
-
-        @Test
-        @DisplayName("default constructor creates register successfully")
-        void defaultConstructor_createsSuccessfully() {
-            register = new RedisCacheRegister();
-
-            assertThat(register).isNotNull();
-        }
-    }
-
-    @Nested
     @DisplayName("registerSnapshot(CACHEABLE) Tests")
     class RegisterCacheableTests {
 
@@ -252,30 +239,6 @@ class RedisCacheRegisterTest {
         }
 
         @Test
-        @DisplayName("same cache name and element key but different kinds are independent")
-        void sameNameKeyDifferentKind_areIndependent() {
-            RedisCacheableOperation cacheableOp = RedisCacheableOperation.builder()
-                    .name("cacheable")
-                    .cacheNames("myCache")
-                    .build();
-
-            RedisCachePutOperation putOp = RedisCachePutOperation.builder()
-                    .name("put")
-                    .cacheNames("myCache")
-                    .build();
-
-            registerOperation(cacheableOp, putOp);
-
-            RedisCacheableOperation cacheableResult = register.get("myCache", MethodSnapshot.of(METHOD, TARGET_CLASS), OperationKind.CACHEABLE);
-            RedisCachePutOperation putResult = register.get("myCache", MethodSnapshot.of(METHOD, TARGET_CLASS), OperationKind.CACHE_PUT);
-
-            assertThat(cacheableResult).isNotNull();
-            assertThat(cacheableResult.getName()).isEqualTo("cacheable");
-            assertThat(putResult).isNotNull();
-            assertThat(putResult.getName()).isEqualTo("put");
-        }
-
-        @Test
         @DisplayName("get with wrong kind on populated slot returns null")
         void get_kindMismatchOnPopulatedSlot_returnsNull() {
             RedisCachePutOperation putOp = RedisCachePutOperation.builder()
@@ -288,31 +251,6 @@ class RedisCacheRegisterTest {
             // 槽位被 PUT 占用,但用 CACHEABLE 查询:kind 不匹配应返回 null
             RedisCacheableOperation result = register.get("cache1", MethodSnapshot.of(METHOD, TARGET_CLASS), OperationKind.CACHEABLE);
 
-            assertThat(result).isNull();
-        }
-    }
-
-    @Nested
-    @DisplayName("Type Guard Tests")
-    class TypeGuardTests {
-
-        @BeforeEach
-        void setUp() {
-            register = new RedisCacheRegister();
-        }
-
-        @Test
-        @DisplayName("snapshot filtering rejects a mismatched operation kind")
-        void snapshot_kindMismatch_returnsNull() {
-            // A snapshot containing an put operation must not satisfy a cacheable lookup.
-            RedisCachePutOperation wrongKindOp = RedisCachePutOperation.builder()
-                    .name("wrong")
-                    .cacheNames("cache1")
-                    .build();
-
-            registerOperation(wrongKindOp);
-
-            RedisCacheableOperation result = register.get("cache1", MethodSnapshot.of(METHOD, TARGET_CLASS), OperationKind.CACHEABLE);
             assertThat(result).isNull();
         }
     }

@@ -129,16 +129,5 @@ class NullValueHandlerTest {
 
             assertThat(result.decision()).isEqualTo(FlowControl.CONTINUE);
         }
-
-        @Test
-        void handle_skipRemaining_isNoLongerHandledByHandler() {
-            when(cacheOperation.isCacheNullValues()).thenReturn(false);
-            CacheContext context = createContext(CacheOperation.PUT, null);
-            context.markSkipRemaining();
-
-            HandlerResult result = handler.handle(context);
-
-            assertThat(result.decision()).isEqualTo(FlowControl.SKIP_ALL);
-        }
     }
 }

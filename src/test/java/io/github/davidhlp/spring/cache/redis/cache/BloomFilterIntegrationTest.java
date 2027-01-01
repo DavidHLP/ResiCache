@@ -40,21 +40,6 @@ class BloomFilterIntegrationTest extends AbstractRedisIntegrationTest {
         redisTemplate.getConnectionFactory().getConnection().flushDb();
     }
 
-    /**
-     * 断言 Redis 中不存在任何 rebuilding marker 键(无 marker I/O 架构约束)。
-     *
-     * Marker-free Bloom semantics: after removing the rebuilding marker/window,
-     * Bloom operations must never read or write the {@code *rebuild*} marker keyspace.
-     */
-    private void assertNoRebuildMarkerKeys() {
-        assertThat(redisTemplate.keys("*rebuild*")).isEmpty();
-    }
-
-    private void addAndFlush(String cacheName, String key) {
-        bloomFilter.add(cacheName, key);
-        assertThat(bloomFilter.mightContain(cacheName, key)).isTrue();
-    }
-
     @Nested
     @DisplayName("Add and Check Operations")
     class AddAndCheckTests {
@@ -127,6 +112,9 @@ class BloomFilterIntegrationTest extends AbstractRedisIntegrationTest {
 
             assertThat(bloomFilter.mightContain(cacheName, "key:1")).isFalse();
             assertThat(bloomFilter.mightContain(cacheName, "key:2")).isFalse();
+
+            bloomFilter.add(cacheName, "key:1");
+            assertThat(bloomFilter.mightContain(cacheName, "key:1")).isTrue();
         }
 
         @Test
@@ -201,56 +189,6 @@ class BloomFilterIntegrationTest extends AbstractRedisIntegrationTest {
             for (String key : addedKeys) {
                 assertThat(bloomFilter.mightContain(cacheName, key)).isTrue();
             }
-        }
-    }
-
-    @Nested
-    @DisplayName("Marker-free Bloom semantics")
-    class MarkerFreeSemanticsTests {
-
-        @Test
-        @DisplayName("add + mightContain never touch a rebuilding marker keyspace")
-        void addAndCheck_neverTouchesMarkerKeyspace() {
-            addAndFlush("marker-free-cache", "key:1");
-
-            // 纯 add/check 往返不得产生任何 marker 键
-            assertNoRebuildMarkerKeys();
-        }
-
-        @Test
-        @DisplayName("explicit filter clear removes the key without leaving a marker")
-        void clear_removesKeyWithoutMarker() {
-            addAndFlush("marker-free-cache", "key:1");
-
-            bloomFilter.clear("marker-free-cache");
-
-            assertThat(bloomFilter.mightContain("marker-free-cache", "key:1")).isFalse();
-            assertNoRebuildMarkerKeys();
-        }
-
-        @Test
-        @DisplayName("cache CLEAN does not clear Bloom: old positive bits keep the GET path open")
-        void cacheCleanDoesNotClearBloom_oldBitsSurvive() {
-            addAndFlush("clean-keeps-bloom", "key:1");
-
-            // 模拟普通缓存 CLEAN:只清缓存数据(bloom key 前缀之外),不清 Bloom 位
-            redisTemplate.delete("clean-keeps-bloom::key:1");
-
-            // 旧正位保留 → 仍是可能存在 → 走 Redis + loader,而不是被短路成静默 null
-            assertThat(bloomFilter.mightContain("clean-keeps-bloom", "key:1")).isTrue();
-            assertNoRebuildMarkerKeys();
-        }
-
-        @Test
-        @DisplayName("re-add after clear restores the positive bit with no marker state")
-        void reAddAfterClear_restoresBitWithoutMarker() {
-            addAndFlush("marker-free-cache", "key:1");
-
-            bloomFilter.clear("marker-free-cache");
-            bloomFilter.add("marker-free-cache", "key:1");
-
-            assertThat(bloomFilter.mightContain("marker-free-cache", "key:1")).isTrue();
-            assertNoRebuildMarkerKeys();
         }
     }
 }

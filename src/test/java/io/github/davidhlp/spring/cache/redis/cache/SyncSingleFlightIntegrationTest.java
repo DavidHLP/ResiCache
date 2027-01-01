@@ -2,7 +2,6 @@ package io.github.davidhlp.spring.cache.redis.cache;
 
 import io.github.davidhlp.spring.cache.redis.annotation.RedisCacheable;
 import java.lang.reflect.Method;
-import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -48,9 +47,6 @@ class SyncSingleFlightIntegrationTest extends AbstractRedisIntegrationTest {
     @Autowired
     private io.github.davidhlp.spring.cache.redis.cache.RedisCacheRegister redisCacheRegister;
 
-    @Autowired
-    private org.springframework.context.ApplicationContext applicationContext;
-
     @BeforeEach
     void setUp() {
         redisCacheTemplate.getConnectionFactory().getConnection().flushDb();
@@ -73,32 +69,10 @@ class SyncSingleFlightIntegrationTest extends AbstractRedisIntegrationTest {
     }
 
     @Test
-    @DisplayName("proxy method has annotation via AnnotatedElementUtils")
-    void proxyMethod_hasAnnotation() throws NoSuchMethodException {
-        Class<?> proxyClass = loadService.getClass();
-        Method proxyMethod = proxyClass.getMethod("loadExpensiveData", String.class);
-        var ann = org.springframework.core.annotation.AnnotatedElementUtils
-                .findMergedAnnotation(proxyMethod, RedisCacheable.class);
-        assertThat(ann).isNotNull();
-    }
-
-    @Test
-    @DisplayName("cache manager returns RedisProCache")
-    void cacheManager_returnsRedisProCache() {
-        var cache = cacheManager.getCache("test");
-        assertThat(cache).isInstanceOf(io.github.davidhlp.spring.cache.redis.cache.RedisProCache.class);
-    }
-
-    @Test
     @DisplayName("sync=true works in single-threaded scenario")
     void syncTrue_singleThread_methodInvokedOnce() {
         String arg = "single-key";
         String result1 = loadService.loadExpensiveData(arg);
-
-        // 诊断：检查 Redis 中是否有缓存值
-        String redisKey = "test::" + arg;
-        Boolean hasKey = redisCacheTemplate.hasKey(redisKey);
-        Object rawValue = redisCacheTemplate.opsForValue().get(redisKey);
 
         String result2 = loadService.loadExpensiveData(arg);
         assertThat(loadService.getInvocationCount()).isEqualTo(1);
@@ -141,6 +115,7 @@ class SyncSingleFlightIntegrationTest extends AbstractRedisIntegrationTest {
                 .isEqualTo(1);
 
         String firstResult = results[0];
+        assertThat(firstResult).isNotNull();
         for (int i = 1; i < threadCount; i++) {
             assertThat(results[i])
                     .as("All threads should receive the same cached result")

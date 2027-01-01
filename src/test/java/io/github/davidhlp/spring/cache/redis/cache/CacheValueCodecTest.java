@@ -32,30 +32,6 @@ class CacheValueCodecTest {
     class ToValueBytesTests {
 
         @Test
-        @DisplayName("序列化字符串")
-        void toValueBytes_stringValue_returnsBytes() {
-            byte[] result = codec.toValueBytes("test-value");
-
-            assertThat(result).isNotEmpty();
-        }
-
-        @Test
-        @DisplayName("序列化整数")
-        void toValueBytes_integerValue_returnsBytes() {
-            byte[] result = codec.toValueBytes(42);
-
-            assertThat(result).isNotEmpty();
-        }
-
-        @Test
-        @DisplayName("序列化复杂对象")
-        void toValueBytes_object_returnsBytes() {
-            byte[] result = codec.toValueBytes(new TestObject(1L, "test"));
-
-            assertThat(result).isNotEmpty();
-        }
-
-        @Test
         @DisplayName("序列化NullValue使用Java序列化")
         void toValueBytes_nullValue_usesJavaSerialization() {
             byte[] result = codec.toValueBytes(NullValue.INSTANCE);
@@ -149,30 +125,6 @@ class CacheValueCodecTest {
         void fromValueBytes_garbage_throwsSerializationException() {
             assertThatThrownBy(() -> codec.fromValueBytes("garbage".getBytes()))
                     .isInstanceOf(SerializationException.class);
-        }
-    }
-
-    @Nested
-    @DisplayName("SerializationException")
-    class SerializationExceptionTests {
-
-        @Test
-        @DisplayName("使用消息创建异常")
-        void constructor_withMessage_createsException() {
-            SerializationException exception = new SerializationException("Test message");
-
-            assertThat(exception.getMessage()).isEqualTo("Test message");
-            assertThat(exception.getCause()).isNull();
-        }
-
-        @Test
-        @DisplayName("使用消息和原因创建异常")
-        void constructor_withMessageAndCause_createsException() {
-            RuntimeException cause = new RuntimeException("Cause");
-            SerializationException exception = new SerializationException("Test message", cause);
-
-            assertThat(exception.getMessage()).isEqualTo("Test message");
-            assertThat(exception.getCause()).isEqualTo(cause);
         }
     }
 

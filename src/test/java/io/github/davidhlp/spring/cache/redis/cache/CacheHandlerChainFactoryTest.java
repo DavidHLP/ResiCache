@@ -110,20 +110,6 @@ class CacheHandlerChainFactoryTest {
 
             assertThat(result.resultBytes()).isEqualTo(marker("priority"));
         }
-
-        @Test
-        @DisplayName("handlers are linked correctly in chain order")
-        void createChain_multipleHandlers_linksCorrectly() {
-            List<CacheHandler> handlers = List.of(
-                    new TestCacheHandler(),
-                    new AnotherTestHandler()
-            );
-            factory = new CacheHandlerChainFactory(handlers, properties, ResolvedMetrics.resolve(null, new MockEnvironment()), new ChainEngine(), List.of());
-
-            CacheHandlerChain chain = factory.createChain();
-
-            assertThat(chain.size()).isEqualTo(2);
-        }
     }
 
     @Nested
@@ -133,22 +119,6 @@ class CacheHandlerChainFactoryTest {
         @Test
         @DisplayName("filters out disabled handlers from global config")
         void createChain_disabledHandlersGlobally_filtersOut() {
-            List<CacheHandler> handlers = List.of(
-                    new TestCacheHandler(),
-                    new AnotherTestHandler()
-            );
-            when(properties.getDisabledHandlers()).thenReturn(List.of("test-cache"));
-            factory = new CacheHandlerChainFactory(handlers, properties, ResolvedMetrics.resolve(null, new MockEnvironment()), new ChainEngine(), List.of());
-
-            CacheHandlerChain chain = factory.createChain();
-
-            assertThat(chain.size()).isEqualTo(1);
-            assertThat(chain.execute(testContext()).resultBytes()).isEqualTo(marker("another-test"));
-        }
-
-        @Test
-        @DisplayName("handles kebab-case and class name mapping")
-        void createChain_kebabCaseMapping_worksCorrectly() {
             List<CacheHandler> handlers = List.of(
                     new TestCacheHandler(),
                     new AnotherTestHandler()

@@ -15,6 +15,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,17 +43,6 @@ class SyncSupportTest {
     }
 
     @Test
-    @DisplayName("fails fast when no distributed managers and local-only disabled (default)")
-    void executeSync_noManagers_failsFastByDefault() {
-        SyncSupport noManagerSupport = new SyncSupport(new ArrayList<>(), properties);
-
-        assertThatThrownBy(() -> noManagerSupport.executeSync("test-key", () -> "value", 5))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("sync=true 已声明但无分布式锁后端")
-                .hasMessageContaining("local-only=true");
-    }
-
-    @Test
     @DisplayName("does not invoke loader when failing fast on missing distributed backend")
     void executeSync_noManagers_failsFast_doesNotInvokeLoader() {
         SyncSupport noManagerSupport = new SyncSupport(new ArrayList<>(), properties);
@@ -60,7 +51,9 @@ class SyncSupportTest {
         assertThatThrownBy(() -> noManagerSupport.executeSync("test-key", () -> {
             loaderCalled.set(true);
             return "value";
-        }, 5)).isInstanceOf(IllegalStateException.class);
+        }, 5)).isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("sync=true 已声明但无分布式锁后端")
+                .hasMessageContaining("local-only=true");
 
         assertThat(loaderCalled.get()).isFalse();
     }
@@ -103,124 +96,38 @@ class SyncSupportTest {
     }
 
     @Test
-    @DisplayName("throws IllegalStateException when thread is interrupted during lock acquisition")
-    void executeSync_interrupted_throwsIllegalStateException() throws InterruptedException {
-        when(lockManager.tryAcquire(anyString(), anyLong()))
-                .thenThrow(new InterruptedException("Thread interrupted"));
-
-        SyncSupport syncSupport = new SyncSupport(new ArrayList<>(List.of(lockManager)), properties);
-        assertThatThrownBy(() -> syncSupport.executeSync("test-key", () -> "value", 5))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("Thread interrupted while acquiring distributed lock: keyFingerprint=")
-                .hasCauseInstanceOf(InterruptedException.class)
-                .hasRootCauseMessage("Thread interrupted");
-    }
-
-    @Test
-    @DisplayName("preserves interrupt status when InterruptedException occurs")
-    void executeSync_interrupted_preservesInterruptStatus() throws InterruptedException {
-        when(lockManager.tryAcquire(anyString(), anyLong()))
-                .thenThrow(new InterruptedException("Thread interrupted"));
-
-        SyncSupport syncSupport = new SyncSupport(new ArrayList<>(List.of(lockManager)), properties);
+    void interruptedAcquisitionPreservesInterruptAndSkipsLoader() throws InterruptedException {
+        InterruptedException interruption = new InterruptedException("Thread interrupted");
+        when(lockManager.tryAcquire(anyString(), anyLong())).thenThrow(interruption);
+        SyncSupport support = new SyncSupport(new ArrayList<>(List.of(lockManager)), properties);
+        AtomicBoolean loaderCalled = new AtomicBoolean();
         try {
-            syncSupport.executeSync("test-key", () -> "value", 5);
-        } catch (IllegalStateException e) {
-            // expected
-        }
-
-        assertThat(Thread.currentThread().isInterrupted()).isTrue();
-        Thread.interrupted();
-    }
-
-    @Test
-    @DisplayName("does not invoke loader when interrupted")
-    void executeSync_interrupted_doesNotInvokeLoader() throws InterruptedException {
-        when(lockManager.tryAcquire(anyString(), anyLong()))
-                .thenThrow(new InterruptedException("Thread interrupted"));
-
-        SyncSupport syncSupport = new SyncSupport(new ArrayList<>(List.of(lockManager)), properties);
-        AtomicBoolean loaderCalled = new AtomicBoolean(false);
-
-        try {
-            syncSupport.executeSync("test-key", () -> {
+            assertThatThrownBy(() -> support.executeSync("test-key", () -> {
                 loaderCalled.set(true);
                 return "value";
-            }, 5);
-        } catch (IllegalStateException e) {
-            // expected
+            }, 5)).isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("Thread interrupted while acquiring distributed lock: keyFingerprint=")
+                    .hasCause(interruption);
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+            assertThat(loaderCalled).isFalse();
         } finally {
             Thread.interrupted();
         }
-
-        assertThat(loaderCalled.get()).isFalse();
     }
 
-    // ---------------------------------------------------------------------
-    // Boundary tests for timeoutSeconds — round 39
-    //
-    // SyncSupport.executeSync currently passes timeoutSeconds through to the
-    // LockManager without any validation. These tests lock in that
-    // "transparent pass-through" contract for four boundary values so that
-    // future hardening (e.g. fail-fast on negative / non-positive values) is
-    // a conscious decision rather than a silent behavior change.
-    //
-    // The built-in manager uses watchdog renewal; waiting time does not set the lease.
-    // ---------------------------------------------------------------------
-
-    @Test
-    @DisplayName("passes timeoutSeconds=0 through to LockManager (boundary: zero)")
-    void executeSync_timeoutZero_passesToLockManager() throws InterruptedException {
+    @ParameterizedTest
+    @ValueSource(longs = {-1, 0, 1, Long.MAX_VALUE})
+    void passesTimeoutToLockManager(long seconds) throws InterruptedException {
         when(lockManager.tryAcquire(anyString(), anyLong()))
                 .thenReturn(Optional.of(mock(LockManager.LockHandle.class)));
+        SyncSupport support = new SyncSupport(new ArrayList<>(List.of(lockManager)), properties);
 
-        SyncSupport syncSupport = new SyncSupport(new ArrayList<>(List.of(lockManager)), properties);
-        String result = syncSupport.executeSync("test-key", () -> "value", 0);
-
-        assertThat(result).isEqualTo("value");
-        verify(lockManager).tryAcquire("test-key", 0L);
+        assertThat(support.executeSync("test-key", () -> "value", seconds)).isEqualTo("value");
+        verify(lockManager).tryAcquire("test-key", seconds);
     }
 
-    @Test
-    @DisplayName("passes negative timeoutSeconds through to LockManager (boundary: negative)")
-    void executeSync_timeoutNegative_passesToLockManager() throws InterruptedException {
-        when(lockManager.tryAcquire(anyString(), anyLong()))
-                .thenReturn(Optional.of(mock(LockManager.LockHandle.class)));
-
-        SyncSupport syncSupport = new SyncSupport(new ArrayList<>(List.of(lockManager)), properties);
-        String result = syncSupport.executeSync("test-key", () -> "value", -1);
-
-        assertThat(result).isEqualTo("value");
-        verify(lockManager).tryAcquire("test-key", -1L);
-    }
-
-    @Test
-    @DisplayName("passes timeoutSeconds=1 (minimum positive) through to LockManager")
-    void executeSync_timeoutOne_passesToLockManager() throws InterruptedException {
-        when(lockManager.tryAcquire(anyString(), anyLong()))
-                .thenReturn(Optional.of(mock(LockManager.LockHandle.class)));
-
-        SyncSupport syncSupport = new SyncSupport(new ArrayList<>(List.of(lockManager)), properties);
-        String result = syncSupport.executeSync("test-key", () -> "value", 1);
-
-        assertThat(result).isEqualTo("value");
-        verify(lockManager).tryAcquire("test-key", 1L);
-    }
-
-    @Test
-    @DisplayName("passes timeoutSeconds=Long.MAX_VALUE through to LockManager (boundary: overflow risk lives in DistributedLockManager, not here)")
-    void executeSync_timeoutMaxValue_passesToLockManager() throws InterruptedException {
-        when(lockManager.tryAcquire(anyString(), anyLong()))
-                .thenReturn(Optional.of(mock(LockManager.LockHandle.class)));
-
-        SyncSupport syncSupport = new SyncSupport(new ArrayList<>(List.of(lockManager)), properties);
-        String result = syncSupport.executeSync("test-key", () -> "value", Long.MAX_VALUE);
-
-        assertThat(result).isEqualTo("value");
-        verify(lockManager).tryAcquire("test-key", Long.MAX_VALUE);
-    }
-    @org.junit.jupiter.params.ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(booleans = {true, false})
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
     void mixedProtocolsShareLocalQueueButNeverResults(boolean loaderLeader) throws Exception {
         var properties = new RedisProCacheProperties();
         properties.getSyncLock().setLocalOnly(true);

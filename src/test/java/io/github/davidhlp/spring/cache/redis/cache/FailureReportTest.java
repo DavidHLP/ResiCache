@@ -191,7 +191,7 @@ class FailureReportTest {
     @DisplayName("站点 RefreshRetryPolicy:重试次数不变,WARN/ERROR 只输出指纹")
     void refreshRetryPolicy_exhaustedRetries_reportFingerprint() {
         try (Capture capture = new Capture(RefreshRetryPolicy.class.getName())) {
-            RefreshRetryPolicy policy = new RefreshRetryPolicy();
+            RefreshRetryPolicy policy = new RefreshRetryPolicy(0);
             AtomicInteger attempts = new AtomicInteger();
 
             assertThatThrownBy(() -> policy.executeWithRetry(SECRET_KEY, () -> {

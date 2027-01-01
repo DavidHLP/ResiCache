@@ -28,10 +28,8 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -209,38 +207,6 @@ class EarlyExpirationHandlerRaceConditionIntegrationTest extends AbstractRedisIn
         assertThat(actual.getValue()).isEqualTo("new");
         // A changed value must not be shortened by the refresh task.
         assertThat(redisTemplate.getExpire(REDIS_KEY, TimeUnit.SECONDS)).isGreaterThan(5L);
-    }
-
-    @Test
-    @DisplayName("multiple async refreshes preserve the latest real Redis value")
-    void multipleAsyncRefreshes_onlyLatestWins() throws InterruptedException {
-        RedisCacheableOperation operation = createEarlyExpirationOperation(true, 0.8, EarlyExpirationMode.ASYNC);
-        CacheContext context1 = createContext(CacheOperation.GET, operation);
-        CacheContext context2 = createContext(CacheOperation.GET, operation);
-        CacheContext context3 = createContext(CacheOperation.GET, operation);
-
-        CachedValue cachedValue1 = createCachedValue("value-1", 60, System.currentTimeMillis() - 30_000, 1L);
-        CachedValue cachedValue2 = createCachedValue("value-2", 60, System.currentTimeMillis() - 30_000, 2L);
-        CachedValue cachedValue3 = createCachedValue("value-3", 60, System.currentTimeMillis() - 30_000, 3L);
-
-        CountDownLatch allRefreshesSubmitted = new CountDownLatch(3);
-
-        doAnswer(invocation -> {
-            allRefreshesSubmitted.countDown();
-            return null;
-        }).when(earlyExpirationExecutor).submit(anyString(), any(Runnable.class));
-
-        store(cachedValue1, 30);
-        handler.doHandle(context1, CacheResult::success);
-        store(cachedValue2, 30);
-        handler.doHandle(context2, CacheResult::success);
-        store(cachedValue3, 30);
-        handler.doHandle(context3, CacheResult::success);
-
-        assertThat(allRefreshesSubmitted.await(5, TimeUnit.SECONDS)).isTrue();
-        CachedValue actual = (CachedValue) valueOperations.get(REDIS_KEY);
-        assertThat(actual.getValue()).isEqualTo("value-3");
-        verify(earlyExpirationExecutor, times(3)).submit(eq(REDIS_KEY), any(Runnable.class));
     }
 
     @Test

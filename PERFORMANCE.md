@@ -162,9 +162,10 @@ Measures the additive overhead per installed handler in the execution chain.
 ## Real Redis annotation-path diagnostic
 
 `CacheLatencySmokeBenchmarkIntegrationTest.compareAnnotationPathsWithRealRedisAndVerifyNoReloads`
-compares native annotation and sync+Bloom annotation hits through Spring AOP and
-real Testcontainers Redis. Each path warms 50 calls and measures 1,000 calls;
-returned values and zero loader calls during measurement are asserted.
+compared native annotation and sync+Bloom annotation hits through Spring AOP and
+real Testcontainers Redis. Each path warmed 50 calls and measured 1,000 calls.
+The timing loop has since been retired. `PathCAopContractIntegrationTest`
+still checks that warm hits on both paths avoid a second load.
 A local JDK 21.0.13 / Docker 29.9.2 run measured native p50/p99
 212.39/777.57 us and sync+Bloom 616.40/1714.32 us. These single-run diagnostic
 numbers include loopback Redis and serialization, use an in-process loader

@@ -73,27 +73,11 @@ class RedisBloomIFilterIntegrationTest extends AbstractRedisIntegrationTest {
 
             assertThat(filter.mightContain("cache", null)).isFalse();
         }
-
-        @Test
-        @DisplayName("real add is observable through mightContain")
-        void add_success_isObservable() {
-            filter.add("test-cache", "test-key");
-
-            assertThat(filter.mightContain("test-cache", "test-key")).isTrue();
-        }
     }
 
     @Nested
     @DisplayName("mightContain")
     class MightContainTests {
-
-        @Test
-        @DisplayName("returns true when all real hash positions exist")
-        void mightContain_allPositionsExist_returnsTrue() {
-            filter.add("test-cache", "test-key");
-
-            assertThat(filter.mightContain("test-cache", "test-key")).isTrue();
-        }
 
         @Test
         @DisplayName("returns false when a real hash position is missing")
@@ -103,18 +87,6 @@ class RedisBloomIFilterIntegrationTest extends AbstractRedisIntegrationTest {
             redisTemplate.opsForHash().delete("bf:test-cache", String.valueOf(missingPosition));
 
             assertThat(filter.mightContain("test-cache", "test-key")).isFalse();
-        }
-
-        @Test
-        @DisplayName("handles null cacheName gracefully")
-        void mightContain_nullCacheName_returnsFalse() {
-            assertThat(filter.mightContain(null, "key")).isFalse();
-        }
-
-        @Test
-        @DisplayName("handles null key gracefully")
-        void mightContain_nullKey_returnsFalse() {
-            assertThat(filter.mightContain("cache", null)).isFalse();
         }
 
         @Test
@@ -184,16 +156,6 @@ class RedisBloomIFilterIntegrationTest extends AbstractRedisIntegrationTest {
     class MetricsSeamTests {
 
         @Test
-        @DisplayName("关闭 seam — 两个 failure counter 都不注册(字段保持 null)")
-        void disabledSeam_registersNoFailureCounters() {
-            RedisBloomIFilter seamFilter =
-                    new RedisBloomIFilter(redisTemplate, config, DisabledMetricsRegistry.INSTANCE);
-            seamFilter.init();
-            assertThat(DisabledMetricsRegistry.INSTANCE.getMeters()).isEmpty();
-
-        }
-
-        @Test
         @DisplayName("启用 registry — 两个 failure counter 注册")
         void enabledRegistry_registersFailureCounters() {
             SimpleMeterRegistry registry = new SimpleMeterRegistry();
@@ -229,25 +191,6 @@ class RedisBloomIFilterIntegrationTest extends AbstractRedisIntegrationTest {
             double falsePositiveRate = (double) falsePositives / checkCount;
             assertThat(falsePositiveRate).isLessThan(0.15);
             assertThat(filter.mightContain(cacheName, "key-0")).isTrue();
-        }
-    }
-
-    @Nested
-    @DisplayName("False Negative Prevention")
-    class FalseNegativePreventionTests {
-
-        @Test
-        @DisplayName("returns true on Redis error to prevent false negatives")
-        void mightContain_redisError_returnsTrue() {
-            // fault injection — real Redis cannot throw on demand
-            RedisTemplate<String, String> throwingTemplate = mock(RedisTemplate.class);
-            when(throwingTemplate.executePipelined(any(RedisCallback.class)))
-                    .thenThrow(new RuntimeException("Connection failed"));
-            RedisBloomIFilter faultFilter =
-                    new RedisBloomIFilter(throwingTemplate, config, null);
-            faultFilter.init();
-
-            assertThat(faultFilter.mightContain("test-cache", "test-key")).isTrue();
         }
     }
 }

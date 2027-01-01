@@ -1,0 +1,34 @@
+name: Verify core
+description: Run the full Redis suite and publish the verified candidate and reports
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/setup-jdk-21
+    - name: Require working Docker
+      shell: bash
+      run: docker info
+    - shell: bash
+      run: bash scripts/ci/check-test-names.sh
+    - name: Full tests, Javadoc and coverage
+      shell: bash
+      run: ./mvnw clean verify -Dtestcontainers.ryuk.disabled=false -B
+      env:
+        MAVEN_OPTS: '-Xmx1024m -XX:+UseParallelGC'
+    - shell: bash
+      run: python3 scripts/ci/pipeline.py reports
+    - shell: bash
+      run: python3 scripts/ci/pipeline.py candidate target/ci-candidate
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: core-candidate
+        path: target/ci-candidate/
+        if-no-files-found: error
+        retention-days: 30
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      if: always()
+      with:
+        name: full-test-results
+        path: |
+          target/surefire-reports/
+          target/site/jacoco/
+        retention-days: 14

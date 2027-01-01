@@ -53,28 +53,6 @@ class CacheHandlerChainExceptionTest {
     }
 
     @Test
-    @DisplayName("handler throws exception - ERROR level log is generated")
-    void handlerThrowsException_exceptionIsLogged() {
-        // Given: A handler that throws RuntimeException
-        CacheHandler throwingHandler = new CacheHandler() {
-            @Override
-            public HandlerResult handle(CacheContext context) {
-                throw new RuntimeException("Log test exception");
-            }
-        };
-        chain.addHandler(throwingHandler);
-
-        CacheContext context = createTestContext();
-
-        // When: Execute chain - exception propagates
-        // Then: Exception is not silently swallowed (verified by exception propagation above)
-        // Log verification is implicit - if exception propagates, it was not caught and logged silently
-        assertThatThrownBy(() -> chain.execute(context))
-                .isInstanceOf(RuntimeException.class)
-                .hasMessage("Log test exception");
-    }
-
-    @Test
     @DisplayName("postProcessor throws exception - does not affect main result")
     void postProcessorThrowsException_doesNotAffectResult() {
         // Given: A normal handler and a post-processor that throws
