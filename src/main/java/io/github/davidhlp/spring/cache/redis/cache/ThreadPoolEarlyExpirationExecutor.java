@@ -98,6 +98,13 @@ class ThreadPoolEarlyExpirationExecutor implements RefreshCancellation {
      * @return 配置好的线程池执行器
      */
     private static ExecutorService createExecutor(int corePoolSize, int maxPoolSize, int queueCapacity) {
+        // Only submit catches this pool-local signal. Never attach task details or expose it to callers.
+        RejectedExecutionException rejected = new RejectedExecutionException() {
+            @Override
+            public Throwable fillInStackTrace() {
+                return this;
+            }
+        };
         return new ThreadPoolExecutor(
                 corePoolSize,
                 maxPoolSize,
@@ -105,7 +112,9 @@ class ThreadPoolEarlyExpirationExecutor implements RefreshCancellation {
                 TimeUnit.SECONDS,
                 new LinkedBlockingQueue<>(queueCapacity),
                 new EarlyExpirationThreadFactory(),
-                new ThreadPoolExecutor.AbortPolicy());
+                (task, pool) -> {
+                    throw rejected;
+                });
     }
 
     /**
@@ -149,7 +158,7 @@ class ThreadPoolEarlyExpirationExecutor implements RefreshCancellation {
                 }
             });
         }
-        if (!scheduled.get() && !future.isDone()) {
+        if (!scheduled.get() && !future.isDone() && log.isDebugEnabled()) {
             log.debug("Key fingerprint {} is already being refreshed, skipping", FailureReport.fingerprint(key));
         }
     }
