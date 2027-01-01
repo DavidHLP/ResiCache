@@ -34,6 +34,7 @@ import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.serializer.RedisSerializer;
 import org.springframework.mock.env.MockEnvironment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -72,8 +73,10 @@ class FailureLogKeyPrivacyTest {
     @SuppressWarnings("unchecked")
     void redisBloomFilter_failures_omitRawKey() {
         RedisTemplate<String, Object> redisTemplate = mock(RedisTemplate.class);
-        when(redisTemplate.executePipelined(any(RedisCallback.class)))
+        when(redisTemplate.execute(any(RedisCallback.class)))
                 .thenThrow(new IllegalStateException("bloom redis boom for key " + SECRET_KEY));
+        when(redisTemplate.executePipelined(any(RedisCallback.class), any(RedisSerializer.class)))
+                .thenThrow(new IllegalStateException("bloom read boom for key " + SECRET_KEY));
         when(redisTemplate.delete(anyString()))
                 .thenThrow(new IllegalStateException("bloom delete boom for key " + SECRET_KEY));
 

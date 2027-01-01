@@ -52,6 +52,9 @@ source changes remain unreleased; publication is tracked in
   physical lock and local exclusion across entry protocols.
 - Cache Redis Bloom positions by raw key to avoid ambiguous lookups when cache
   names or keys contain `::`. Redis hashes remain separate per cache.
+- Read pipelined `HGET` results as raw bytes so the default JSON serializer
+  no longer masks missing Bloom positions. Adds use one multi-field `HSET`
+  without changing Redis command permissions or the stored markers.
 - Give the built-in lock stack one bounded owner-thread release recovery round
   (at most six attempts across two rounds); interruption skips recovery and
   exhaustion can still leave a renewing lock held.
