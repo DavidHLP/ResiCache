@@ -15,6 +15,7 @@ import java.io.ObjectOutputStream;
 import java.io.ObjectStreamClass;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.support.NullValue;
+import org.springframework.util.function.SingletonSupplier;
 
 /**
  * Spring {@link NullValue} 的安全序列化/反序列化工具。
@@ -38,6 +39,8 @@ final class SecureNullValueDeserializer {
 
     /** Java 序列化流魔数（STREAM_MAGIC=0xACED + STREAM_VERSION=0x0005），共 4 字节。 */
     private static final byte[] JAVA_SERIALIZATION_MAGIC = {(byte) 0xAC, (byte) 0xED, 0x00, 0x05};
+    private static final SingletonSupplier<byte[]> NULL_VALUE_BYTES =
+            SingletonSupplier.of(SecureNullValueDeserializer::createNullValueBytes);
 
     private SecureNullValueDeserializer() {
     }
@@ -69,6 +72,10 @@ final class SecureNullValueDeserializer {
      * @return NullValue 的 Java 序列化字节
      */
     public static byte[] serializeNullValue() {
+        return NULL_VALUE_BYTES.obtain().clone();
+    }
+
+    private static byte[] createNullValueBytes() {
         try (ByteArrayOutputStream bos = new ByteArrayOutputStream();
                 ObjectOutputStream oos = new ObjectOutputStream(bos)) {
             oos.writeObject(NullValue.INSTANCE);
