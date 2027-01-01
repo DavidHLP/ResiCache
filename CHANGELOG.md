@@ -100,6 +100,11 @@ source changes remain unreleased; publication is tracked in
   reports; prepare tag/POM/Changelog-validated Central publishing and recovery
   using the exact signed candidate bytes.
 
+### Startup
+
+- Reuse class-level annotation misses within each cache operation source when
+  Spring checks multiple methods for advisor eligibility.
+
 ### Fixed
 
 - Compare exact refresh payload versions and original serialized snapshots, with
