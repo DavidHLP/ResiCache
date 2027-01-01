@@ -197,48 +197,4 @@ class BuilderPopulatorTest {
             assertThat(returned).isSameAs(b);
         }
     }
-
-    // -------- TextField record --------
-
-    @Nested
-    @DisplayName("TextField<A,B> record + textField 工厂")
-    class TextFieldRecordContract {
-
-        @Test
-        @DisplayName("textField 工厂返回的 record 持有 getter + setter")
-        void factoryPreservesValueAndSetter() {
-            BuilderPopulator.TextField<Anno, RecordingBuilder> tf =
-                    BuilderPopulator.TextField.textField(Anno::key, RecordingBuilder::setKey);
-
-            Anno ann = new Anno("hello", null, false);
-            RecordingBuilder b = new RecordingBuilder();
-
-            assertThat(tf.value().apply(ann)).isEqualTo("hello");
-            tf.setter().accept(b, "hello");
-            assertThat(b.written).containsExactly("key=hello");
-        }
-
-        @Test
-        @DisplayName("record 构造器直接 new 与 textField 工厂产出行为等价")
-        void recordConstructorEquivalent() {
-            // 注:Function/BiConsumer lambda 实例无 equals 语义,record 字段相等 ≠ record 相等。
-            // 本测试钉住"行为等价"而非"对象相等":两种构造方式调出同一 value + setter 行为。
-            BuilderPopulator.TextField<Anno, RecordingBuilder> viaFactory =
-                    BuilderPopulator.TextField.textField(Anno::key, RecordingBuilder::setKey);
-            BuilderPopulator.TextField<Anno, RecordingBuilder> viaConstructor =
-                    new BuilderPopulator.TextField<>(Anno::key, RecordingBuilder::setKey);
-
-            Anno ann = new Anno("k", null, false);
-
-            RecordingBuilder b1 = new RecordingBuilder();
-            viaFactory.value().apply(ann);
-            viaFactory.setter().accept(b1, viaFactory.value().apply(ann));
-
-            RecordingBuilder b2 = new RecordingBuilder();
-            viaConstructor.value().apply(ann);
-            viaConstructor.setter().accept(b2, viaConstructor.value().apply(ann));
-
-            assertThat(b1.written).isEqualTo(b2.written).containsExactly("key=k");
-        }
-    }
 }

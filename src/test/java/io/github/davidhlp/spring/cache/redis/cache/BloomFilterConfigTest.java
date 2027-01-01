@@ -74,45 +74,16 @@ class BloomFilterConfigTest {
         }
 
         @Test
-        @DisplayName("自定义前缀")
-        void constructor_customPrefix() {
-            BloomFilterConfig config = new BloomFilterConfig("custom:", 1024, 3, 1000);
+        @DisplayName("Valid custom settings survive normalization")
+        void constructor_preservesCustomSettings() {
+            BloomFilterConfig config = new BloomFilterConfig("custom:", 4096, 5, 5000);
             assertThat(config.getKeyPrefix()).isEqualTo("custom:");
-        }
-    }
-
-    @Nested
-    @DisplayName("getter方法")
-    class GetterTests {
-
-        @Test
-        @DisplayName("getKeyPrefix返回正确值")
-        void getKeyPrefix() {
-            BloomFilterConfig config = new BloomFilterConfig("test:", 1024, 3, 1000);
-            assertThat(config.getKeyPrefix()).isEqualTo("test:");
-        }
-
-        @Test
-        @DisplayName("getBitSize返回正确值")
-        void getBitSize() {
-            BloomFilterConfig config = new BloomFilterConfig("bf:", 4096, 3, 1000);
             assertThat(config.getBitSize()).isEqualTo(4096);
-        }
-
-        @Test
-        @DisplayName("getHashFunctions返回正确值")
-        void getHashFunctions() {
-            BloomFilterConfig config = new BloomFilterConfig("bf:", 1024, 5, 1000);
             assertThat(config.getHashFunctions()).isEqualTo(5);
-        }
-
-        @Test
-        @DisplayName("getHashCacheSize返回正确值")
-        void getHashCacheSize() {
-            BloomFilterConfig config = new BloomFilterConfig("bf:", 1024, 3, 5000);
             assertThat(config.getHashCacheSize()).isEqualTo(5000);
         }
     }
+
     @Test
     @DisplayName("Long.MIN_VALUE 哈希值也映射到有效的位索引")
     void positionFor_minLong_returnsNonNegativeModulo() {

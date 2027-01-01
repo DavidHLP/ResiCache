@@ -67,6 +67,9 @@ class AnnotationAopBehaviorMatrixTest {
 
         assertThat(springOperations).singleElement().isInstanceOf(CacheableOperation.class);
         CacheableOperation springOperation = (CacheableOperation) springOperations.iterator().next();
+        assertThat(springOperation.getCacheNames()).isEqualTo(chainOperation.getCacheNames());
+        assertThat(springOperation.getUnless()).isEqualTo(chainOperation.getUnless());
+        assertThat(springOperation.isSync()).isEqualTo(chainOperation.isSync());
         assertThat(springOperation.getKey()).isEqualTo("#id");
         assertThat(springOperation.getCondition()).isEqualTo("#id != null");
         assertThat(resolve("read-cache", io.github.davidhlp.spring.cache.redis.chain.CacheOperation.GET))
@@ -149,22 +152,6 @@ class AnnotationAopBehaviorMatrixTest {
                         RedisCachePutOperation.class);
         assertThat(springOperations).extracting(Object::getClass)
                 .containsExactly(CacheableOperation.class, CacheEvictOperation.class, CachePutOperation.class);
-    }
-
-    @Test
-    @DisplayName("both faces of one annotation come from one projection")
-    void bothFacesComeFromOneProjection() throws Exception {
-        Method method = method("read");
-
-        RedisCacheableOperation policy = (RedisCacheableOperation) execute(method).get(0);
-        CacheableOperation aop = (CacheableOperation)
-                operationSource.getCacheOperations(method, Matrix.class).iterator().next();
-
-        assertThat(aop.getCacheNames()).isEqualTo(policy.getCacheNames());
-        assertThat(aop.getKey()).isEqualTo(policy.getKey());
-        assertThat(aop.getCondition()).isEqualTo(policy.getCondition());
-        assertThat(aop.getUnless()).isEqualTo(policy.getUnless());
-        assertThat(aop.isSync()).isEqualTo(policy.isSync());
     }
 
     @Test

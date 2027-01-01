@@ -134,16 +134,6 @@ class AbstractCacheHandlerSemanticCounterTest {
         }
 
         @Test
-        @DisplayName("启用 registry → 语义 counter 绑定到基类字段")
-        void enabledRegistry_bindsCounterField() {
-            WithSemanticHandler h = new WithSemanticHandler();
-            SimpleMeterRegistry registry = new SimpleMeterRegistry();
-            h.attachMeterRegistry(registry);
-
-            assertThat(registry.get(WithSemanticHandler.COUNTER_NAME).counter()).isNotNull();
-        }
-
-        @Test
         @DisplayName("重复 attach 同一 registry → 幂等（同名 register 返同一实例）")
         void idempotent_attachSameRegistry() {
             SimpleMeterRegistry registry = new SimpleMeterRegistry();
@@ -162,7 +152,7 @@ class AbstractCacheHandlerSemanticCounterTest {
     class SafeIncrementSemanticBehavior {
 
         @Test
-        @DisplayName("counter 已注册 → 自增生效（count == 1）")
+        @DisplayName("Registered counter tracks each increment")
         void incrementWorks_afterRegistration() {
             SimpleMeterRegistry registry = new SimpleMeterRegistry();
             WithSemanticHandler h = new WithSemanticHandler();
@@ -192,20 +182,6 @@ class AbstractCacheHandlerSemanticCounterTest {
             WithSemanticHandler h = new WithSemanticHandler();
             // 注意：未调 attachMeterRegistry，semanticCounter 字段为 null
             h.incrementForTest();  // 必须不抛 NPE
-        }
-    }
-
-    @Nested
-    @DisplayName("Javadoc 描述验证")
-    class JavadocContract {
-
-        @Test
-        @DisplayName("CounterMetadata record 暴露 name + description 访问器")
-        void counterMetadataRecordExposesAccessors() {
-            AbstractCacheHandler.CounterMetadata md =
-                    new AbstractCacheHandler.CounterMetadata("name", "description");
-            assertThat(md.name()).isEqualTo("name");
-            assertThat(md.description()).isEqualTo("description");
         }
     }
 

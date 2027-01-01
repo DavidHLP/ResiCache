@@ -4,6 +4,7 @@ package io.github.davidhlp.spring.cache.redis.cache;
 
 
 
+import io.github.davidhlp.spring.cache.redis.chain.CacheOperation;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -16,11 +17,14 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.cache.CacheManager;
+import org.springframework.cache.support.NullValue;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.serializer.SerializationException;
 import org.springframework.test.context.ActiveProfiles;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest(classes = TestApplication.class)
 @ActiveProfiles("integration-test")
@@ -52,6 +56,85 @@ class RedisCacheSemanticsIntegrationTest extends AbstractRedisIntegrationTest {
     @Nested
     @DisplayName("@RedisCacheable semantics")
     class CacheableSemanticsTests {
+
+        @Test
+        void cacheable_reusesCachedNull() {
+            assertThat(cacheService.getByIdWithNullCache(0L)).isNull();
+            assertThat(cacheService.getByIdWithNullCache(0L)).isNull();
+            assertThat(cacheService.getCallCount()).isOne();
+        }
+
+        @Test
+        void cachedNull_canBeEvictedAndReplaced() {
+            cacheService.getByIdWithNullCache(0L);
+            cacheService.evictById(0L);
+            assertThat(cacheService.getByIdWithNullCache(0L)).isNull();
+            assertThat(cacheService.getCallCount()).isEqualTo(2);
+
+            cacheService.putById(0L, "found");
+            assertThat(cacheService.getByIdWithNullCache(0L)).isEqualTo("found");
+            assertThat(cacheService.getCallCount()).isEqualTo(3);
+        }
+
+        @Test
+        void legacyNullMarker_staysRejectedUntilReplacedByAllowedWrite() {
+            String key = "testCache::0";
+            valueOps.set(key, CachedValue.of(NullValue.INSTANCE, 60));
+            assertThatThrownBy(() -> valueOps.get(key)).isInstanceOf(SerializationException.class);
+
+            assertThat(cacheService.getByIdWithoutNullCache(0L)).isNull();
+            assertThatThrownBy(() -> valueOps.get(key)).isInstanceOf(SerializationException.class);
+            var cache = cacheManager.getCache("testCache");
+            assertThatThrownBy(() -> cache.putIfAbsent(0L, null))
+                    .isInstanceOfSatisfying(CacheOperationException.class,
+                            error -> assertThat(error.getOperation()).isEqualTo(CacheOperation.PUT_IF_ABSENT))
+                    .hasCauseInstanceOf(SerializationException.class);
+            assertThat(cacheService.getByIdWithNullCache(0L)).isNull();
+            assertThat(cacheService.getByIdWithNullCache(0L)).isNull();
+            assertThat(cacheService.getCallCount()).isEqualTo(2);
+        }
+
+        @Test
+        void cacheable_skipsNullWhenDisabled() {
+            assertThat(cacheService.getByIdWithoutNullCache(0L)).isNull();
+            assertThat(cacheService.getByIdWithoutNullCache(0L)).isNull();
+            assertThat(cacheService.getCallCount()).isEqualTo(2);
+            assertThat(redisCacheTemplate.hasKey("testCache::0")).isFalse();
+        }
+
+        @Test
+        void putIfAbsent_disabledNullReturnsExistingMapping() {
+            var cache = cacheManager.getCache("testCache");
+            cache.put(1L, "present");
+            var positive = cache.putIfAbsent(1L, null);
+            assertThat(positive).isNotNull();
+            assertThat(positive.get()).isEqualTo("present");
+            assertThat(cache.get(1L).get()).isEqualTo("present");
+
+            cacheService.getByIdWithNullCache(0L);
+            var negative = cache.putIfAbsent(0L, null);
+            assertThat(negative).isNotNull();
+            assertThat(negative.get()).isNull();
+        }
+
+        @Test
+        void putIfAbsent_cachesNullOnlyWithPolicy(@Autowired MethodMetadataResolver metadata)
+                throws NoSuchMethodException {
+            var cache = cacheManager.getCache("testCache");
+            cache.putIfAbsent(0L, null);
+            assertThat(redisCacheTemplate.hasKey("testCache::0")).isFalse();
+
+            // Register the annotation on a different key, then reuse its policy for the direct cache call.
+            cacheService.getByIdWithNullCache(1L);
+            var method = TestCacheService.class.getMethod("getByIdWithNullCache", Long.class);
+            try (var ignored = metadata.activate(method, TestCacheService.class)) {
+                assertThat(cache.putIfAbsent(0L, null)).isNull();
+            }
+            var existing = cache.putIfAbsent(0L, "replacement");
+            assertThat(existing).isNotNull();
+            assertThat(existing.get()).isNull();
+            assertThat(cache.get(0L).get()).isNull();
+        }
 
         @Test
         @DisplayName("should cache method result")
@@ -174,7 +257,7 @@ class RedisCacheSemanticsIntegrationTest extends AbstractRedisIntegrationTest {
     }
 
     @Nested
-    @DisplayName("CLEAN/GET race 与多上下文(marker-free)")
+    @DisplayName("CLEAN and GET with Bloom enabled")
     class CleanGetRaceTests {
         /**
          * 同一 key:CLEAN 并发于 GET —— loader 永不因空 Bloom 被短路。
@@ -241,37 +324,17 @@ class RedisCacheSemanticsIntegrationTest extends AbstractRedisIntegrationTest {
             CLEANED
         }
 
-        /**
-         * 两个独立缓存上下文共享同一 Redis —— CLEAN 只影响自身上下文的数据层。
-         *
-         * <p>上下文 A 预热 key 并经 {@link BloomSupport} 回填;上下文 B 对同 key 的 GET
-         * 走真实 loader 路径。断言 B 的 loader 可达(CLEAN/Bloom 无跨上下文阻断),
-         * 且无任何 marker 键。
-         */
         @Test
-        @DisplayName("independent cache contexts share Redis; bloom does not block across them")
-        void independentContexts_shareRedisWithoutMarker() {
-            org.springframework.cache.Cache cacheA = cacheManager.getCache("testCache");
-            org.springframework.cache.Cache cacheB = cacheManager.getCache("testCache");
-            assertThat(cacheA).isNotNull();
-            assertThat(cacheB).isNotNull();
-
-            // 上下文 A:直接写入数据层 + 布隆回填(模拟数据源已存在)
-            cacheA.put("race-key", "from-A");
+        void clearRemovesCacheDataButPreservesBloomMembership() {
+            var cache = cacheManager.getCache("testCache");
+            cache.put("race-key", "value");
             bloomSupport.add("testCache", "race-key");
-            assertThat(redisCacheTemplate.opsForValue().get("testCache::race-key")).isNotNull();
+            assertThat(cache.get("race-key", String.class)).isEqualTo("value");
 
-            // 上下文 B:同一 Redis 上读取 — 命中 A 写入的数据
-            org.springframework.cache.Cache.ValueWrapper hit =
-                    cacheB.get("race-key");
-            assertThat(hit).isNotNull();
-            assertThat(hit.get()).isEqualTo("from-A");
+            cache.clear();
 
-            // 上下文 B 的 CLEAN 只清数据层,不触碰布隆、不产生 marker
-            cacheB.clear();
-            assertThat(redisCacheTemplate.opsForValue().get("testCache::race-key")).isNull();
+            assertThat(valueOps.get("testCache::race-key")).isNull();
             assertThat(bloomSupport.mightContain("testCache", "race-key")).isTrue();
-            assertThat(redisCacheTemplate.keys("*rebuild*")).isEmpty();
         }
     }
 }

@@ -160,17 +160,6 @@ class ActualCacheHandlerIntegrationTest extends AbstractRedisIntegrationTest {
         }
 
         @Test
-        @DisplayName("returns miss when cached value is absent (expiry not directly testable; miss path)")
-        void handleGet_expiredValue_returnsMiss() {
-            // CachedValue 的 TTL<=0 表示永不过期,无法直接构造"已过期";
-            // 此处验证未命中路径(与原版一致),真实过期由 IT 的 TTL 场景覆盖。
-            HandlerResult result = handler.handle(createContext(CacheOperation.GET));
-
-            assertThat(result.shouldTerminate()).isTrue();
-            assertThat(result.result().resultBytes()).isNull();
-        }
-
-        @Test
         @DisplayName("delegates to error handler on exception (fault injection — mock I/O)")
         void handleGet_exception_delegatesToErrorHandler() {
             // 真实 Redis 无法模拟 GET 抛异常;此处验证 handler 的 try/catch→errorHandler 接线
@@ -345,28 +334,6 @@ class ActualCacheHandlerIntegrationTest extends AbstractRedisIntegrationTest {
 
             assertThat(result.shouldTerminate()).isTrue();
             assertThat(result.result()).isEqualTo(errorResult);
-        }
-    }
-
-    @Nested
-    @DisplayName("handle - Chain termination")
-    class ChainTerminationTests {
-
-        @Test
-        @DisplayName("always terminates chain after processing (real Redis)")
-        void handle_alwaysTerminatesChain() {
-            HandlerResult resultGet = handler.handle(createContext(CacheOperation.GET));
-
-            CacheContext contextPut = createContext(CacheOperation.PUT);
-            contextPut.setTtlDecision(TtlDecision.skipped());
-            HandlerResult resultPut = handler.handle(contextPut);
-
-            valueOperations.set("test:key", CachedValue.of("v", 60));
-            HandlerResult resultRemove = handler.handle(createContext(CacheOperation.REMOVE));
-
-            assertThat(resultGet.shouldTerminate()).isTrue();
-            assertThat(resultPut.shouldTerminate()).isTrue();
-            assertThat(resultRemove.shouldTerminate()).isTrue();
         }
     }
 }

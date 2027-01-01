@@ -7,6 +7,7 @@ package io.github.davidhlp.spring.cache.redis.cache;
 
 
 
+import io.github.davidhlp.spring.cache.redis.chain.CacheOperation;
 import io.github.davidhlp.spring.cache.redis.chain.CacheResult;
 import io.github.davidhlp.spring.cache.redis.chain.ChainContinuation;
 import io.github.davidhlp.spring.cache.redis.chain.HandlerOrder;
@@ -16,12 +17,15 @@ import io.github.davidhlp.spring.cache.redis.chain.model.CacheContext;
 import io.github.davidhlp.spring.cache.redis.chain.model.NullDecision;
 import io.github.davidhlp.spring.cache.redis.chain.model.PrefetchDecision;
 import io.github.davidhlp.spring.cache.redis.chain.model.TtlDecision;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.data.redis.connection.RedisClusterConnection;
 import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.core.*;
 import org.springframework.lang.Nullable;
@@ -78,6 +82,14 @@ class ActualCacheHandler extends AbstractCacheHandler {
         PrefetchDecision prefetch = context.getPrefetchDecision();
         if (prefetch != null && prefetch.earlyExpirationSkipped()) {
             return HandlerResult.terminate(CacheResult.miss());
+        }
+
+        // Keep PUT_IF_ABSENT failure semantics and suppress Bloom backfill when no insert is allowed.
+        if (context.getOperation() == CacheOperation.PUT_IF_ABSENT && context.getNullDecision() != null
+                && !context.policy().cacheNullValues() && resolveStoreValue(context) == null) {
+            CacheResult lookup = handleGet(context);
+            return HandlerResult.skipAll(lookup.outcome() == CacheResult.Outcome.SUCCESS
+                    ? CacheResult.existing(lookup.resultBytes()) : lookup);
         }
 
         CacheResult result = dispatchOperation(context);
@@ -294,6 +306,14 @@ class ActualCacheHandler extends AbstractCacheHandler {
                         .count(CLEAN_SCAN_COUNT)
                         .build();
 
+                // Match the wire bytes, including the cache prefix. Deferred replies cannot supply a delete count.
+                byte[] pattern = scanOptions.getBytePattern();
+                if (isLiteral(pattern) && !(connection instanceof RedisClusterConnection)
+                        && !connection.isQueueing() && !connection.isPipelined()) {
+                    totalDeleted.set(removeBatch(connection, List.of(pattern)));
+                    return null;
+                }
+
                 List<byte[]> batch = new ArrayList<>(CLEAN_DELETE_BATCH_SIZE);
 
                 try (Cursor<byte[]> cursor = connection.keyCommands().scan(scanOptions)) {
@@ -333,6 +353,18 @@ class ActualCacheHandler extends AbstractCacheHandler {
             return errorHandler.handleError(
                     context.getOperation(), context.getCacheName(), failureKind, e);
         }
+    }
+
+    private static boolean isLiteral(byte[] pattern) {
+        if (pattern == null || pattern.length == 0 || !StandardCharsets.UTF_8.equals(Charset.defaultCharset())) {
+            return false;
+        }
+        for (byte b : pattern) {
+            if (b == '*' || b == '?' || b == '[' || b == '\\') {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -412,10 +444,10 @@ class ActualCacheHandler extends AbstractCacheHandler {
      */
     private Object resolveStoreValue(CacheContext context) {
         NullDecision nullDecision = context.getNullDecision();
-        if (nullDecision != null && nullDecision.storeValue() != null) {
-            return nullDecision.storeValue();
-        }
-        return context.getDeserializedValue();
+        Object value = nullDecision != null && nullDecision.storeValue() != null
+                ? nullDecision.storeValue() : context.getDeserializedValue();
+        // Spring's binary null marker must not become a polymorphic JSON payload.
+        return CacheValueCodec.isNullDecision(value) ? null : value;
     }
 
     /**

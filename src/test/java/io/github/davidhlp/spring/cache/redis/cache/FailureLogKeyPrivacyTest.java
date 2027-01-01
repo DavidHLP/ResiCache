@@ -34,6 +34,7 @@ import org.springframework.data.redis.core.Cursor;
 import org.springframework.data.redis.core.RedisCallback;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
+import org.springframework.data.redis.serializer.RedisSerializer;
 import org.springframework.mock.env.MockEnvironment;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -72,8 +73,10 @@ class FailureLogKeyPrivacyTest {
     @SuppressWarnings("unchecked")
     void redisBloomFilter_failures_omitRawKey() {
         RedisTemplate<String, Object> redisTemplate = mock(RedisTemplate.class);
-        when(redisTemplate.executePipelined(any(RedisCallback.class)))
+        when(redisTemplate.execute(any(RedisCallback.class)))
                 .thenThrow(new IllegalStateException("bloom redis boom for key " + SECRET_KEY));
+        when(redisTemplate.executePipelined(any(RedisCallback.class), any(RedisSerializer.class)))
+                .thenThrow(new IllegalStateException("bloom read boom for key " + SECRET_KEY));
         when(redisTemplate.delete(anyString()))
                 .thenThrow(new IllegalStateException("bloom delete boom for key " + SECRET_KEY));
 
@@ -301,12 +304,12 @@ class FailureLogKeyPrivacyTest {
             return null;
         }).when(worker).execute(any(Runnable.class));
         ThreadPoolEarlyExpirationExecutor executor = new ThreadPoolEarlyExpirationExecutor(
-                worker, new ConcurrentHashMap<>(), null);
+                worker, new ConcurrentHashMap<>(), null, 0);
         EarlyRefresh earlyRefresh = new EarlyRefresh(
                 Clock.systemUTC(), executor, redis, valueOperations);
 
         try (Capture capture = new Capture(ThreadPoolEarlyExpirationExecutor.class)) {
-            executor.submit(SECRET_KEY, () -> earlyRefresh.performAsyncRefresh(SECRET_KEY, null));
+            executor.submit(SECRET_KEY, () -> earlyRefresh.performAsyncRefresh(SECRET_KEY, 1L));
             assertThat(capture.warnErrorText())
                     .contains("Async early-expiration failed after all retries")
                     .contains("keyFingerprint=" + FailureReport.fingerprint(SECRET_KEY))

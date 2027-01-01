@@ -58,14 +58,6 @@ class HandlerIdentityContractTest {
     }
 
     @Test
-    @DisplayName("TTL slot 先于 ActualCache slot(后者读取 TtlDecision)")
-    void ttlSlotPrecedesActualCacheSlot() {
-        assertThat(HandlerIdentity.of(TtlHandler.class).order())
-                .as("工厂按 HandlerIdentity#order 排序,此序即装配序")
-                .isLessThan(HandlerIdentity.of(ActualCacheHandler.class).order());
-    }
-
-    @Test
     @DisplayName("ActualCache 是最后一个 slot(它消费链上所有决策)")
     void actualCacheSlotIsLastSlot() {
         int actualCache = HandlerIdentity.of(ActualCacheHandler.class).order();

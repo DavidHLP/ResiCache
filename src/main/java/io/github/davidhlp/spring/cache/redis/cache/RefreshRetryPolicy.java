@@ -26,8 +26,14 @@ final class RefreshRetryPolicy {
     /** 重试间隔（毫秒） */
     public static final long RETRY_DELAY_MS = 1000;
 
+    private final long retryDelayMs;
+
+    RefreshRetryPolicy(long retryDelayMs) {
+        this.retryDelayMs = retryDelayMs;
+    }
+
     /**
-     * 带重试执行任务：最多 {@value #MAX_RETRY_COUNT} 次，每次失败间隔 {@value #RETRY_DELAY_MS}ms。
+     * 带重试执行任务：最多 {@value #MAX_RETRY_COUNT} 次，默认每次失败间隔 {@value #RETRY_DELAY_MS}ms。
      * 成功则返回；全部失败则抛出 {@link RuntimeException}。
      *
      * @param key  缓存键（用于日志追踪）
@@ -53,7 +59,7 @@ final class RefreshRetryPolicy {
 
                 if (attempt < MAX_RETRY_COUNT) {
                     try {
-                        Thread.sleep(RETRY_DELAY_MS);
+                        Thread.sleep(retryDelayMs);
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
                         FailureReport.warn(log, "Retry interrupted, continuing with next attempt", null, key, ie);

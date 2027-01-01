@@ -26,11 +26,7 @@ class ThreadPoolEarlyExpirationExecutorTest {
     void setUp() {
         inFlight = new ConcurrentHashMap<>();
         workers = Executors.newCachedThreadPool();
-        executor = new ThreadPoolEarlyExpirationExecutor(
-                workers,
-                inFlight,
-                null
-        );
+        executor = new ThreadPoolEarlyExpirationExecutor(workers, inFlight, null, 0);
     }
 
     @AfterEach
@@ -40,13 +36,15 @@ class ThreadPoolEarlyExpirationExecutorTest {
     }
 
     @Test
-    void saturatedPoolRejectsOptionalWorkAndRemovesCompletedEntry() throws Exception {
+    void saturatedPoolRejectsOptionalWorkThenAcceptsTheSameKeyAfterDraining() throws Exception {
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
         ThreadPoolEarlyExpirationExecutor bounded = new ThreadPoolEarlyExpirationExecutor(1, 1, 1, registry);
         ExecutorService boundedPool = (ExecutorService) org.springframework.test.util.ReflectionTestUtils
                 .getField(bounded, "executorService");
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
+        AtomicInteger rejectedCalls = new AtomicInteger();
+        AtomicInteger acceptedCalls = new AtomicInteger();
         Runnable blocker = () -> {
             started.countDown();
             try {
@@ -59,16 +57,29 @@ class ThreadPoolEarlyExpirationExecutorTest {
             bounded.submit("running", blocker);
             assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
             bounded.submit("queued", blocker);
-                java.util.concurrent.atomic.AtomicReference<Thread> executedBy = new java.util.concurrent.atomic.AtomicReference<>();
-            bounded.submit("inline", () -> executedBy.set(Thread.currentThread()));
-            assertThat(executedBy.get()).isNull();
+            bounded.submit("retry", rejectedCalls::incrementAndGet);
+            assertThat(rejectedCalls).hasValue(0);
             assertThat(registry.get("prerefresh.outcome").tag("outcome", "rejected").counter().count()).isEqualTo(1);
             assertThat(bounded.getActiveCount()).isEqualTo(2);
+            bounded.cancel("retry");
+            bounded.submit("retry", rejectedCalls::incrementAndGet);
+            assertThat(registry.get("prerefresh.outcome").tag("outcome", "rejected").counter().count()).isEqualTo(2);
+            assertThat(registry.get("prerefresh.cancelled").counter().count()).isZero();
+
+            release.countDown();
+            await().atMost(5, TimeUnit.SECONDS).until(() -> bounded.getActiveCount() == 0);
+            bounded.submit("retry", acceptedCalls::incrementAndGet);
         } finally {
             release.countDown();
             bounded.shutdown();
             assertThat(boundedPool.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
         }
+        bounded.submit("retry", rejectedCalls::incrementAndGet);
+        assertThat(rejectedCalls).hasValue(0);
+        assertThat(acceptedCalls).hasValue(1);
+        assertThat(registry.get("prerefresh.submitted").counter().count()).isEqualTo(3);
+        assertThat(registry.get("prerefresh.completed").counter().count()).isEqualTo(3);
+        assertThat(registry.get("prerefresh.outcome").tag("outcome", "rejected").counter().count()).isEqualTo(3);
         assertThat(bounded.getActiveCount()).isZero();
     }
 
@@ -331,7 +342,7 @@ class ThreadPoolEarlyExpirationExecutorTest {
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
         ExecutorService pool = Executors.newSingleThreadExecutor();
         ConcurrentHashMap<String, CompletableFuture<Void>> tasks = new ConcurrentHashMap<>();
-        ThreadPoolEarlyExpirationExecutor tested = new ThreadPoolEarlyExpirationExecutor(pool, tasks, registry);
+        ThreadPoolEarlyExpirationExecutor tested = new ThreadPoolEarlyExpirationExecutor(pool, tasks, registry, 0);
         CountDownLatch started = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
         AtomicInteger attempts = new AtomicInteger();

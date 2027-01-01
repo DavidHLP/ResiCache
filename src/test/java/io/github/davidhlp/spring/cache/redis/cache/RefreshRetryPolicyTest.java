@@ -19,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @DisplayName("RefreshRetryPolicy Tests")
 class RefreshRetryPolicyTest {
 
-    private final RefreshRetryPolicy policy = new RefreshRetryPolicy();
+    private final RefreshRetryPolicy policy = new RefreshRetryPolicy(0);
 
     @Test
     @DisplayName("succeeds on first attempt — no retry")

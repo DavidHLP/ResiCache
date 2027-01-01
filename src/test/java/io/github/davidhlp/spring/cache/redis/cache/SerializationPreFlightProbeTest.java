@@ -60,6 +60,27 @@ class SerializationPreFlightProbeTest {
         }
 
         @Test
+        void acceptsDuplicateAndNullFieldsAndIgnoresTrailingContent() {
+            assertThat(SerializationPreFlightProbe.isEnvelope(
+                    b("{\"payload\":[],\"version\":null,\"payload\":null} garbage"))).isTrue();
+        }
+
+        @Test
+        void requiresBothFieldsOnTheRootObject() {
+            assertThat(SerializationPreFlightProbe.isEnvelope(b("{\"version\":2,\"other\":[{\"payload\":1}]}"))).isFalse();
+            assertThat(SerializationPreFlightProbe.isEnvelope(b("{\"payload\":{\"version\":2}}"))).isFalse();
+            assertThat(SerializationPreFlightProbe.isEnvelope(b("[{\"version\":2,\"payload\":0}]"))).isFalse();
+        }
+
+        @Test
+        void rejectsInvalidContentAfterBothFields() {
+            String prefix = "{\"version\":2,\"payload\":{},\"extra\":";
+            assertThat(SerializationPreFlightProbe.isEnvelope(b(prefix + "[1]"))).isFalse();
+            assertThat(SerializationPreFlightProbe.isEnvelope(b(prefix + "[\"\\x\"]}"))).isFalse();
+            assertThat(SerializationPreFlightProbe.isEnvelope(b(prefix + "1".repeat(1100) + "}"))).isFalse();
+        }
+
+        @Test
         @DisplayName("legacy JSON without version/payload → false")
         void legacyJson_returnsFalse() {
             assertThat(SerializationPreFlightProbe.isEnvelope(LEGACY_JSON)).isFalse();

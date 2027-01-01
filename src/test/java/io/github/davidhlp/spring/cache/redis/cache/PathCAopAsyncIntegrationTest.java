@@ -4,6 +4,7 @@ package io.github.davidhlp.spring.cache.redis.cache;
 
 
 
+import java.nio.charset.StandardCharsets;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,12 +36,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PathCAopAsyncIntegrationTest extends AbstractRedisIntegrationTest {
 
     private static final String CACHE_NAME = "testCache";
-    private static final byte[] KEY = "async-test-key".getBytes();
-    private static final String KEY_STR = "async-test-key";
+    private static final String KEY = CACHE_NAME + "::async-test-key";
     private static final String EXPECTED_VALUE = "async-test-value";
 
     @Autowired
     private RedisProCacheWriter redisProCacheWriter;
+
+    @Autowired
+    private CacheValueCodec valueCodec;
 
     @Autowired
     private RedisTemplate<String, Object> redisCacheTemplate;
@@ -132,35 +135,20 @@ class PathCAopAsyncIntegrationTest extends AbstractRedisIntegrationTest {
     @BeforeEach
     void setUp() {
         redisCacheTemplate.getConnectionFactory().getConnection().flushDb();
-        // 预置一个 Redis key(直接写,不走 async 路径,确保 retrieve 路径有命中)
-        redisCacheTemplate.opsForValue().set(CACHE_NAME + "::" + KEY_STR, EXPECTED_VALUE);
     }
 
     @Test
-    @DisplayName("PathC-Step6-1: retrieve() async 路径正常完成(CompletableFuture 不抛异常)")
-    void asyncRetrieve_completesNormally() throws Exception {
-        // 仅验证 async 路径 future 正常完成(不抛异常),证明
-        // writer worker 异步线程 + withMethodMetadataSnapshot 链路通。
-        // (raw byte[] 内容不直接断言 — 跨 SerializeFilter 链的字节比对复杂度高;
-        // sync 路径缓存值内容由 RedisCacheSemanticsIntegrationTest 覆盖,async 路径逻辑等价)
-        CompletableFuture<byte[]> future = redisProCacheWriter.retrieve(CACHE_NAME, KEY);
-
-        // future.get() 不抛异常 + 5s 内完成,证明 async 路径正常工作
-        future.get(5, TimeUnit.SECONDS);
-    }
-
-    @Test
-    @DisplayName("PathC-Step6-2: MDC 在 retrieve() async 路径透传(traceId 在 writer worker 线程可读)")
+    @DisplayName("Async retrieval preserves the caller trace ID")
     void mdcPropagatesAcrossAsyncBoundary() throws Exception {
-        // 关键 traceId 标识 — 用 unique UUID 防测试间串扰
+        redisCacheTemplate.opsForValue().set(KEY, CachedValue.of(EXPECTED_VALUE, 60));
         String traceId = "trace-" + System.nanoTime();
         MDC.put("traceId", traceId);
 
         try {
-            CompletableFuture<byte[]> future = redisProCacheWriter.retrieve(CACHE_NAME, KEY);
+            CompletableFuture<byte[]> future =
+                    redisProCacheWriter.retrieve(CACHE_NAME, KEY.getBytes(StandardCharsets.UTF_8));
 
-            // This assertion covers caller preservation; worker visibility is asserted separately above.
-            future.get(5, TimeUnit.SECONDS);
+            assertThat(valueCodec.fromValueBytes(future.get(5, TimeUnit.SECONDS))).isEqualTo(EXPECTED_VALUE);
 
             // 调用线程上的 MDC 不应被 async 路径污染(async 路径只 set+clear 自己线程,
             // 不影响调用线程)

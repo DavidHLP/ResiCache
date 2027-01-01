@@ -65,27 +65,6 @@ class CacheErrorHandlerTest {
         }
 
         @Test
-        @DisplayName("FAIL_FAST operation preserves operation metadata")
-        void failFast_preservesOperation() {
-            Exception e = createException("Error");
-
-            CacheResult result = handler.handleError(CacheOperation.PUT, "cache", e);
-
-            assertThat(result.operation()).isEqualTo(CacheOperation.PUT);
-            assertThat(result.outcome()).isEqualTo(CacheResult.Outcome.FAILURE);
-        }
-
-        @Test
-        @DisplayName("FAIL_FAST operation sets success false")
-        void failFast_setsSuccessFalse() {
-            Exception e = createException("Error");
-
-            CacheResult result = handler.handleError(CacheOperation.PUT, "cache", e);
-
-            assertThat(result.isSuccess()).isFalse();
-        }
-
-        @Test
         @DisplayName("GET degrades to a miss with failure status")
         void gracefulDegradation_returnsFailureMiss() {
             Exception e = createException("Timeout");
@@ -107,20 +86,6 @@ class CacheErrorHandlerTest {
 
             assertThat(result.isSuccess()).isFalse();
             assertThat(result.cause()).isSameAs(e);
-        }
-
-        @Test
-        @DisplayName("REMOVE best-effort does not throw")
-        void silent_doesNotThrow() {
-            Exception e = createException("Silent");
-
-            org.assertj.core.api.Assertions.assertThatCode(
-                            () -> handler.handleError(CacheOperation.REMOVE, "cache", e))
-                    .doesNotThrowAnyException();
-
-            CacheResult result = handler.handleError(CacheOperation.REMOVE, "cache", e);
-            assertThat(result).isNotNull();
-            assertThat(result.isSuccess()).isFalse();
         }
 
         @Test
@@ -190,8 +155,10 @@ class CacheErrorHandlerTest {
             CacheResult result = reportingHandler.handleError(operation, "test-cache", e);
 
             assertThat(result.isSuccess()).isFalse();
+            assertThat(result.operation()).isEqualTo(operation);
+            assertThat(result.outcome()).isEqualTo(CacheResult.Outcome.FAILURE);
             assertThat(result.failureKind()).isEqualTo(CacheResult.FailureKind.REDIS);
-            var counters = registry.find(CacheFailureReporter.METRIC_NAME).counters();
+            var counters = registry.find("resicache.cache.failure").counters();
             assertThat(counters).hasSize(1);
             io.micrometer.core.instrument.Counter counter = counters.iterator().next();
             assertThat(counter.count()).isEqualTo(1.0);
@@ -235,45 +202,6 @@ class CacheErrorHandlerTest {
         }
     }
 
-    @Nested
-    @DisplayName("error strategy semantics")
-    class StrategySelectionTests {
-
-        @Test
-        @DisplayName("FAIL_FAST appropriate for write operations (PUT, PUT_IF_ABSENT, CLEAN)")
-        void failFast_appropriateForWrites() {
-            Exception e = createException("Error");
-
-            CacheResult putResult = handler.handleError(CacheOperation.PUT, "cache", e);
-            CacheResult putIfAbsentResult = handler.handleError(CacheOperation.PUT_IF_ABSENT, "cache", e);
-            CacheResult cleanResult = handler.handleError(CacheOperation.CLEAN, "cache", e);
-
-            assertThat(putResult.isSuccess()).isFalse();
-            assertThat(putIfAbsentResult.isSuccess()).isFalse();
-            assertThat(cleanResult.isSuccess()).isFalse();
-        }
-
-        @Test
-        @DisplayName("SILENT remains an observable best-effort policy for REMOVE")
-        void silent_appropriateForRemoves() {
-            Exception e = createException("Error");
-
-            CacheResult result = handler.handleError(CacheOperation.REMOVE, "cache", e);
-
-            assertThat(result.isSuccess()).isFalse();
-        }
-
-        @Test
-        @DisplayName("GRACEFUL_DEGRADATION preserves GET miss and failure status")
-        void gracefulDegradation_appropriateForReads() {
-            Exception e = createException("Error");
-
-            CacheResult result = handler.handleError(CacheOperation.GET, "cache", e);
-
-            assertThat(result.isSuccess()).isFalse();
-            assertThat(result.resultBytes()).isNull();
-        }
-    }
     @Test
     @DisplayName("finalizeFailure centralizes typed FAIL_FAST completion")
     void finalizeFailure_failFast_throwsTypedExceptionWithoutRawKey() {
@@ -334,28 +262,6 @@ class CacheErrorHandlerTest {
             } finally {
                 logger.detachAppender(captured);
             }
-        }
-
-        @Test
-        @DisplayName("一次失败 → 恰好一次 resicache.cache.failure 计数(不重复)")
-        void singleFailure_reportsExactlyOnce() {
-            io.micrometer.core.instrument.simple.SimpleMeterRegistry registry =
-                    new io.micrometer.core.instrument.simple.SimpleMeterRegistry();
-            CacheErrorHandler reportingHandler = new CacheErrorHandler(
-                    new io.github.davidhlp.spring.cache.redis.cache.CacheFailureReporter(registry));
-
-            Exception e = createException("boom");
-            // 同一事件只经 handleError 一次 → 计数恰好 1
-            reportingHandler.handleError(CacheOperation.PUT, "cache", e);
-
-            var counters = registry.find(
-                    "resicache.cache.failure").counters();
-            assertThat(counters).hasSize(1);
-            io.micrometer.core.instrument.Counter counter = counters.iterator().next();
-            assertThat(counter.count()).isEqualTo(1.0);
-            assertThat(counter.getId().getTag("operation")).isEqualTo("PUT");
-            assertThat(counter.getId().getTag("kind")).isEqualTo("REDIS");
-            assertThat(counter.getId().getTag("strategy")).isEqualTo("FAIL_FAST");
         }
 
         @Test

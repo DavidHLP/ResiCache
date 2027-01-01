@@ -39,21 +39,42 @@ source changes remain unreleased; publication is tracked in
 
 ## [Unreleased] — current development
 
+### Memory usage
+
+- Allocate local Bloom bitmap pages on first write and release them on clear.
+  Sparse caches retain less memory, with a small page overhead for dense caches.
+
 ### Fixed
 
+- Stop queued asynchronous early refreshes from retaining cached payloads.
+  Each task captures the version and checks it against the live Redis entry.
 - Isolate loader and chain-result single-flight futures while retaining the same
   physical lock and local exclusion across entry protocols.
+- Cache Redis Bloom positions by raw key to avoid ambiguous lookups when cache
+  names or keys contain `::`. Redis hashes remain separate per cache.
+- Read pipelined `HGET` results as raw bytes so the default JSON serializer
+  no longer masks missing Bloom positions. Adds use one multi-field `HSET`
+  without changing Redis command permissions or the stored markers.
 - Give the built-in lock stack one bounded owner-thread release recovery round
   (at most six attempts across two rounds); interruption skips recovery and
   exhaustion can still leave a renewing lock held.
+- Honor `cacheNullValues` for Spring null markers on writes and `putIfAbsent`.
+  Enabled caches now reuse null results without deserialization failures.
 - Retain selected-method native class sync policies and share CacheConfig names,
   key-generator and manager/resolver defaults across operations and policies.
   Real AOP/Redis tests cover concurrent default-only class/method declarations
   and fail-closed behavior without a synchronization backend.
+- Emit the local-only sync degradation warning once per `SyncSupport` instance
+  while that mode persists, on the first operation with WARN enabled.
 
 - Settle all accepted pre-refresh futures on forced or interrupted shutdown,
   including queued work and submissions still being published. Graceful shutdown
   drains accepted work; cancellation remains best-effort for running I/O.
+- Reduce allocations when encoding cached nulls by returning a fresh copy of
+  the lazily serialized Spring `NullValue` bytes.
+
+- Stop the serialization migration CLI from requesting more Redis SCAN pages
+  once it has selected `max-keys` actionable keys.
 
 ### Documentation
 
@@ -61,6 +82,11 @@ source changes remain unreleased; publication is tracked in
   synchronization timeout, batch migration/rollback, test tooling and public
   surface descriptions against the current source and CI. Preserve historical
   benchmark scores while removing unsupported performance-SLO labels.
+
+### Performance
+
+- Startup probes and migration checks now detect version envelopes without
+  building a JSON tree for each sampled value.
 
 ### CI/CD
 
@@ -77,6 +103,11 @@ source changes remain unreleased; publication is tracked in
   reports; prepare tag/POM/Changelog-validated Central publishing and recovery
   using the exact signed candidate bytes.
 
+### Startup
+
+- Reuse class-level annotation misses within each cache operation source when
+  Spring checks multiple methods for advisor eligibility.
+
 ### Fixed
 
 - Compare exact refresh payload versions and original serialized snapshots, with
@@ -84,14 +115,22 @@ source changes remain unreleased; publication is tracked in
   work without caller I/O; expose finite outcome events and best-effort future
   cancellation semantics. Isolate asynchronous writer I/O on Java 21 virtual
   threads while carrying method policy and MDC; no admission control is added.
+- Avoid temporary strings when checking wildcard package prefixes during
+  deserialization. Exact package matches and dot boundaries are unchanged.
 - Validate required TLS against effective parsed Redisson topology endpoints,
   preserving trusted YAML extensions and host-owned Lettuce configuration. Secure YAML
   overrides pass binding with `tls-enabled=false`; plaintext overrides fail closed.
   Warn about blank serializer allowlist prefixes without changing matching.
+- Reduce allocations when the built-in early-expiration pool rejects refreshes
+  or skips duplicate keys with debug logging disabled. Admission and rejection
+  counters are unchanged.
 - Permit explicit owner-thread lock-close retries after bounded failure or
   interruption while retaining direct unlock and ownership-query failure
   regression coverage. Retry must precede same-key reacquisition; no fencing or
   arbitrary-partition recovery guarantee is introduced.
+
+- Avoid copying cache keys when publishing single-flight results. Loader and
+  chain calls still share the physical lock and keep separate results.
 
 - Preserve serialization migration backups across concurrent cutovers: create
   backups only when absent, refuse conflicting bytes, and reuse identical
@@ -101,6 +140,11 @@ source changes remain unreleased; publication is tracked in
 - Declare Micrometer Core as a runtime dependency so a minimal packaged Boot
   consumer can start without Actuator. Metrics publishing remains opt-in;
   Actuator and Redisson remain optional.
+
+### Performance
+
+- Skip Redis scans for eligible literal cache clears. Missing keys now also
+  require deletion permission (see [cache outcomes](docs/REFERENCE.md#cache-operation-outcomes)).
 
 The project is on a **single build line**: Spring Boot
 4.0 / SDR 4.0 / Spring 7 / Java 21 / Redisson 3.50.0. Dual-branch

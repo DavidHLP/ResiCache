@@ -83,8 +83,8 @@ class EarlyRefresh {
     /**
      * 评估是否需要提前刷新 —— 一次 GET 的读 + 判定收口。
      *
-     * <p>异步模式在本方法内完成调度(值已捕获,任务只做 CAS 缩短 TTL);
-     * 同步模式只返回决策,由链节点决定「跳过实际缓存读、返回 miss」。
+     * <p>Async refresh captures the version and re-reads the live entry before shortening its TTL.
+     * Sync refresh leaves the miss decision to the chain handler.
      *
      * @param context 缓存上下文(GET 操作)
      * @return 评估结果;缓存未命中 / 已过期 / 非 {@link CachedValue} 时返回 {@code null}
@@ -124,7 +124,7 @@ class EarlyRefresh {
                  context.getCacheName(), FailureReport.fingerprint(context.getRedisKey()), mode, cachedValue.getRemainingTtl());
 
         if (mode == EarlyExpirationMode.ASYNC) {
-            scheduleAsyncRefresh(context, cachedValue);
+            scheduleAsyncRefresh(context, cachedValue.getVersion());
             return EarlyExpirationDecision.asyncRefresh();
         }
 
@@ -154,15 +154,13 @@ class EarlyRefresh {
         return mode != null ? mode : EarlyExpirationMode.SYNC;
     }
 
-    /**
-     * 安排异步提前过期任务 — 委派给 {@link #performAsyncRefresh(String, CachedValue)}。
-     */
-    private void scheduleAsyncRefresh(CacheContext context, CachedValue cachedValue) {
+    /** Keep the cached payload out of the executor queue. */
+    private void scheduleAsyncRefresh(CacheContext context, long capturedVersion) {
         String redisKey = context.getRedisKey();
         String cacheName = context.getCacheName();
 
         earlyExpirationExecutor.submit(redisKey,
-                () -> performAsyncRefresh(redisKey, cachedValue));
+                () -> performAsyncRefresh(redisKey, capturedVersion));
 
         log.debug("Async early-expiration evaluated: cacheName={}, keyFingerprint={}",
                 cacheName, FailureReport.fingerprint(redisKey));
@@ -172,7 +170,7 @@ class EarlyRefresh {
      * Validates the exact Java long version, then CASes the original wire snapshot.
      * Cancellation is best-effort; the CAS still protects a replacement after cancellation.
      */
-    void performAsyncRefresh(String redisKey, CachedValue capturedValue) {
+    void performAsyncRefresh(String redisKey, long capturedVersion) {
         byte[] keyBytes = redisTemplate.getStringSerializer().serialize(redisKey);
         byte[] snapshot = redisTemplate.execute(
                 (org.springframework.data.redis.core.RedisCallback<byte[]>) connection ->
@@ -183,7 +181,7 @@ class EarlyRefresh {
         }
         Object rawLiveValue = redisTemplate.getValueSerializer().deserialize(snapshot);
         if (!(rawLiveValue instanceof CachedValue liveValue)
-                || liveValue.getVersion() != capturedValue.getVersion()) {
+                || liveValue.getVersion() != capturedVersion) {
             earlyExpirationExecutor.recordOutcome(RefreshTaskMetrics.Outcome.VERSION_CHANGED);
             return;
         }

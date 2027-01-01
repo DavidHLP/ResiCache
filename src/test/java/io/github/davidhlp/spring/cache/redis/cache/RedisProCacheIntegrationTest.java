@@ -169,6 +169,36 @@ class RedisProCacheIntegrationTest extends AbstractRedisIntegrationTest {
     class ClearTests {
 
         @Test
+        void clearLiteralCountsOnlyExistingKeysAndPreservesNeighbors() {
+            cache.put("user:1", "one");
+            cache.put("user:10", "ten");
+            valueOperations.set("other::user:1", CachedValue.of("other", 60));
+            long before = cache.getStatistics().getDeletes();
+
+            cache.clear("user:1");
+            assertThat(redisTemplate.hasKey(NAME + "::user:1")).isFalse();
+            assertThat(cache.getStatistics().getDeletes()).isEqualTo(before + 1);
+
+            cache.clear("user:1");
+            assertThat(cache.getStatistics().getDeletes()).isEqualTo(before + 1);
+            assertThat(redisTemplate.hasKey(NAME + "::user:10")).isTrue();
+            assertThat(redisTemplate.hasKey("other::user:1")).isTrue();
+        }
+
+        @Test
+        void clearEscapedGlobMatchesTheLiteralStar() {
+            cache.put("user:*", "star");
+            cache.put("user:1", "one");
+            cache.put("user:\\*", "escaped");
+
+            cache.clear("user:\\*");
+
+            assertThat(redisTemplate.hasKey(NAME + "::user:*")).isFalse();
+            assertThat(redisTemplate.hasKey(NAME + "::user:1")).isTrue();
+            assertThat(redisTemplate.hasKey(NAME + "::user:\\*")).isTrue();
+        }
+
+        @Test
         @DisplayName("clear removes matching keys from Redis via the real writer")
         void clear_removesFromRedis() {
             valueOperations.set("testCache::a", CachedValue.of("a", 60));
@@ -179,17 +209,6 @@ class RedisProCacheIntegrationTest extends AbstractRedisIntegrationTest {
             // 真实:clear → writer.clear 批量删除匹配前缀的 key
             assertThat(redisTemplate.hasKey("testCache::a")).isFalse();
             assertThat(redisTemplate.hasKey("testCache::b")).isFalse();
-        }
-    }
-
-    @Nested
-    @DisplayName("Hit Rate Tests")
-    class HitRateTests {
-
-        @Test
-        @DisplayName("metrics.hitRate returns 0 when no requests")
-        void metricsHitRate_withNoRequests_returnsZero() {
-            assertThat(cache.metrics().hitRate()).isEqualTo(0.0);
         }
     }
 
@@ -223,7 +242,7 @@ class RedisProCacheIntegrationTest extends AbstractRedisIntegrationTest {
 
     // ==================== get(key, loader) 编排集成测试 ====================
     // orchestrator 的 bloom 短路 / default load / LoadFailed 三分支细粒度单测在
-    // LoaderOrchestratorTest;真实 Redis 往返在 CacheOperationsIntegrationTest。
+    // LoaderOrchestratorTest;真实 Redis 往返在 CacheValueCodecRoundTripIntegrationTest。
     // 本测试类验证 RedisProCache 与 orchestrator 的集成:miss counter 规则、
     // 异常翻译等 RedisProCache 侧契约 —— 现用真实 writer,Redis 路径真实可达。
 

@@ -4,6 +4,7 @@ package io.github.davidhlp.spring.cache.redis.cache;
 
 
 
+import io.github.davidhlp.spring.cache.redis.chain.CacheOperation;
 import io.github.davidhlp.spring.cache.redis.chain.ChainContinuation;
 import io.github.davidhlp.spring.cache.redis.chain.HandlerOrder;
 import io.github.davidhlp.spring.cache.redis.chain.HandlerPriority;
@@ -28,8 +29,7 @@ import org.springframework.stereotype.Component;
  *   <li>{@link CacheContext#setNullDecision} 写入 {@link NullDecision}</li>
  *   <li>{@link ActualCacheHandler#handlePut} / {@link ActualCacheHandler#handlePutIfAbsent}
  *       通过 {@code context.getNullDecision()} 读取</li>
- *   <li>当不需要缓存 null 时，返回 {@link HandlerResult#skipAll()}，由
- *       {@code ChainEngine} 物化 {@code CacheContext.skipRemaining=true}</li>
+ *   <li>Disabled null writes skip PUT. PUT_IF_ABSENT still needs the existing mapping.</li>
  * </ul>
  */
 @Slf4j
@@ -59,7 +59,7 @@ class NullValueHandler extends AbstractCacheHandler {
     protected HandlerResult doHandle(CacheContext context, ChainContinuation next) {
         Object deserializedValue = context.getDeserializedValue();
 
-        if (deserializedValue == null) {
+        if (CacheValueCodec.isNullDecision(deserializedValue)) {
             // 空值命中事件计数(覆盖 cacheNullValues=true/false 两种路径)
             safeIncrementSemantic();
             if (!context.policy().cacheNullValues()) {
@@ -67,14 +67,15 @@ class NullValueHandler extends AbstractCacheHandler {
                         "Skipping null value caching (cacheNullValues=false): cacheName={}, key={}",
                         context.getCacheName(),
                         context.getRedisKey());
-                // 标记跳过后续处理器
-                return HandlerResult.skipAll();
+                if (context.getOperation() == CacheOperation.PUT) {
+                    return HandlerResult.skipAll();
+                }
+            } else {
+                log.debug(
+                        "Caching null value: cacheName={}, key={}",
+                        context.getCacheName(),
+                        context.getRedisKey());
             }
-
-            log.debug(
-                    "Caching null value: cacheName={}, key={}",
-                    context.getCacheName(),
-                    context.getRedisKey());
         }
 
         // NullDecision 只携带写入值;null 本身就是合法的缓存占位值

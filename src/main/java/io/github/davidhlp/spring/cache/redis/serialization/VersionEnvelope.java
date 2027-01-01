@@ -1,6 +1,7 @@
 package io.github.davidhlp.spring.cache.redis.serialization;
 
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
+import com.fasterxml.jackson.core.JsonToken;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -69,9 +70,27 @@ class VersionEnvelope {
         if (bytes == null || bytes.length == 0) {
             return false;
         }
-        try {
-            com.fasterxml.jackson.databind.JsonNode node = JSON.readTree(bytes);
-            return node != null && node.isObject() && node.has("version") && node.has("payload");
+        try (var parser = JSON.createParser(bytes)) {
+            if (parser.nextToken() != JsonToken.START_OBJECT) {
+                return false;
+            }
+            boolean hasVersion = false;
+            boolean hasPayload = false;
+            // Match readTree: validate the entire first object, leaving trailing input unread.
+            while (!parser.getParsingContext().inRoot()) {
+                JsonToken token = parser.nextToken();
+                if (token == null) {
+                    return false;
+                }
+                if (token == JsonToken.FIELD_NAME && parser.getParsingContext().getNestingDepth() == 1) {
+                    hasVersion |= "version".equals(parser.currentName());
+                    hasPayload |= "payload".equals(parser.currentName());
+                } else if (token == JsonToken.VALUE_STRING) {
+                    // Lazy decoding alone may miss the length limit on UTF-16 input.
+                    parser.streamReadConstraints().validateStringLength(parser.getTextLength());
+                }
+            }
+            return hasVersion && hasPayload;
         } catch (java.io.IOException e) {
             return false;
         }

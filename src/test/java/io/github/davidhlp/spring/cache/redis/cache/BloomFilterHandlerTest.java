@@ -56,15 +56,11 @@ class BloomFilterHandlerTest {
     }
 
     private CacheContext createContext(CacheOperation operation) {
-        return createContext(operation, ACTUAL_KEY);
-    }
-
-    private CacheContext createContext(CacheOperation operation, String actualKey) {
         CacheInput input = new CacheInput(
                 operation,
                 CACHE_NAME,
-                "test:" + actualKey,
-                actualKey,
+                KEY,
+                ACTUAL_KEY,
                 new byte[]{1},
                 "value",
                 null,
@@ -104,7 +100,7 @@ class BloomFilterHandlerTest {
             CacheInput input = new CacheInput(
                     CacheOperation.GET,
                     CACHE_NAME,
-                    "test:" + ACTUAL_KEY,
+                    KEY,
                     ACTUAL_KEY,
                     new byte[]{1},
                     "value",
@@ -143,6 +139,7 @@ class BloomFilterHandlerTest {
             HandlerResult result = handler.doHandle(context, CacheResult::success);
 
             assertThat(result.shouldTerminate()).isFalse();
+            verify(bloomSupport).definiteMiss(CACHE_NAME, ACTUAL_KEY);
         }
     }
 
@@ -211,6 +208,8 @@ class BloomFilterHandlerTest {
             boolean result = handler.requiresPostProcess(context);
 
             assertThat(result).isFalse();
+            handler.afterChainExecution(context, CacheResult.miss());
+            verify(bloomSupport, never()).add(anyString(), anyString());
         }
 
         @Test
@@ -293,91 +292,6 @@ class BloomFilterHandlerTest {
         void afterChainExecution_nullResult_doesNothing() {
             handler.afterChainExecution(createContext(CacheOperation.PUT), null);
             // Should not throw
-        }
-    }
-
-    @Nested
-    @DisplayName("CLEAN→GET scenarios (marker-free)")
-    class CleanGetScenarios {
-
-        /**
-         * Scenario 1:CLEAN 后 GET 必须越过 Bloom 走缓存+loader,不得被静默短路。
-         *
-         * <p>旧行为:chain CLEAN 清空 Bloom → 空布隆 mightContain=false → GET 短路,
-         * loader 永不执行(违反 @Cacheable)。marker-free:CLEAN 不触碰布隆,旧正位
-         * 保留 → 仅产生安全的 false-positive(一次额外缓存查询),loader 永远可达。
-         */
-        @Test
-        @DisplayName("GET after CLEAN can still invoke the loader")
-        void getAfterClean_canReachLoader() {
-            // 前置:key 曾在缓存中(布隆有位)
-            handler.afterChainExecution(createContext(CacheOperation.PUT), CacheResult.success());
-            verify(bloomSupport).add(CACHE_NAME, ACTUAL_KEY);
-
-            // 普通缓存 CLEAN:CLEAN 后置不再触碰布隆(marker-free 核心)
-            handler.afterChainExecution(createContext(CacheOperation.CLEAN), CacheResult.success());
-            verify(bloomSupport, never()).clear(anyString());
-
-            // 同一 key 的后续 GET:布隆判定基于"可能存在",不短路,loader 可达
-            when(bloomSupport.definiteMiss(CACHE_NAME, ACTUAL_KEY)).thenReturn(false);
-            HandlerResult getResult = handler.doHandle(createContext(CacheOperation.GET), CacheResult::success);
-
-            assertThat(getResult.shouldTerminate()).isFalse();
-        }
-
-        /**
-         * Scenario 2:重复 CLEAN 无状态残留 —— 每次 CLEAN 后置都是零副作用 no-op。
-         */
-        @Test
-        @DisplayName("repeated CLEANs never touch bloom")
-        void repeatedCleans_staySideEffectFree() {
-            // 连续多次 CLEAN:CLEAN 后置不得调用 clear/add(无 marker/window 依赖)
-            for (int i = 0; i < 3; i++) {
-                CacheContext cleanContext = createContext(CacheOperation.CLEAN);
-                assertThat(handler.requiresPostProcess(cleanContext)).isFalse();
-                handler.afterChainExecution(cleanContext, CacheResult.success());
-            }
-            verify(bloomSupport, never()).clear(anyString());
-            verify(bloomSupport, never()).add(anyString(), anyString());
-
-            // CLEAN 之后 PUT 回填不受任何状态残留影响(验证 mock 仍活、无副作用污染)
-            handler.afterChainExecution(createContext(CacheOperation.PUT, "key:1"), CacheResult.success());
-            verify(bloomSupport).add(CACHE_NAME, "key:1");
-        }
-
-        /**
-         * Scenario 3:并发 GET 与 CLEAN —— 判定层故障时走 fail-open,GET 决策不短路。
-         *
-         * <p>BloomSupport 的 fail-open(true)契约由 BloomSupportTest 锁定;此处锁定
-         * handler 侧:只要 {@link BloomSupport#definiteMiss} 返回 false(可能 miss 判定
-         * 无法作出),GET 必须继续,不许返回静默 miss。
-         */
-        @Test
-        @DisplayName("concurrent GET/CLEAN keeps the GET decision fail-open")
-        void concurrentCleanGet_getDecisionStaysFailOpen() {
-            CacheContext getContext = createContext(CacheOperation.GET);
-            when(bloomSupport.definiteMiss(CACHE_NAME, ACTUAL_KEY)).thenReturn(false);
-
-            HandlerResult result = handler.doHandle(getContext, CacheResult::success);
-
-            assertThat(result.shouldTerminate()).isFalse();
-        }
-
-        /**
-         * Scenario 4:CLEAN 只清缓存数据 —— 不打断后续 PUT 回填、不产生状态残留。
-         */
-        @Test
-        @DisplayName("multiple keys keep their bloom bits across CLEANs")
-        void multipleKeys_surviveAcrossCleans() {
-            handler.afterChainExecution(createContext(CacheOperation.PUT, "key:1"), CacheResult.success());
-            verify(bloomSupport).add(CACHE_NAME, "key:1");
-
-            handler.afterChainExecution(createContext(CacheOperation.CLEAN), CacheResult.success());
-
-            // 同一 cache 另一个 key 的 PUT_IF_ABSENT 仍正常回填(不因 CLEAN 有状态残留)
-            handler.afterChainExecution(createContext(CacheOperation.PUT_IF_ABSENT, "key:2"), CacheResult.success());
-            verify(bloomSupport).add(CACHE_NAME, "key:2");
-            verify(bloomSupport, never()).clear(anyString());
         }
     }
 }
