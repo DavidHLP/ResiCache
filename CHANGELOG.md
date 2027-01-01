@@ -73,6 +73,11 @@ source changes remain unreleased; publication is tracked in
   surface descriptions against the current source and CI. Preserve historical
   benchmark scores while removing unsupported performance-SLO labels.
 
+### Performance
+
+- Startup probes and migration checks now detect version envelopes without
+  building a JSON tree for each sampled value.
+
 ### CI/CD
 
 - Validate the packaged-consumer JDK before building, resolve PATH Java shims,
