@@ -63,10 +63,8 @@ class RedisBloomIFilter implements BloomIFilter {
         }
 
         String bloomKey = bloomKey(cacheName);
-        String cacheEntryKey = cacheName + "::" + key;
         try {
-            int[] positions = hashPositionCache.get(cacheEntryKey,
-                    k -> config.positionsFor(key));
+            int[] positions = hashPositionCache.get(key, config::positionsFor);
 
             // 使用 Redis Pipeline 批量写入，减少网络往返
             redisTemplate.executePipelined((RedisCallback<Object>) connection -> {
@@ -99,10 +97,8 @@ class RedisBloomIFilter implements BloomIFilter {
         }
 
         String bloomKey = bloomKey(cacheName);
-        String cacheEntryKey = cacheName + "::" + key;
         try {
-            int[] positions = hashPositionCache.get(cacheEntryKey,
-                    k -> config.positionsFor(key));
+            int[] positions = hashPositionCache.get(key, config::positionsFor);
 
             // 使用 Pipeline 批量查询，减少网络往返
             List<byte[]> hashKeys = Arrays.stream(positions)
