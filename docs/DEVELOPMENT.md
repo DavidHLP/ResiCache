@@ -131,11 +131,13 @@ The build and fast checks classify changes independently on parallel runners.
 The verification gate requires both classifications to agree. Docs and workflow
 checks share one runner. For a docs-only PR the build runner stops after
 classification, and the gate allows only the expected downstream skips.
-The full build uses Ryuk,
-executes every integration test, enforces 70% line / 40% branch coverage and
-creates one `core-candidate` artifact (JAR, sources, Javadoc, POM, checksums and
-commit/run manifest). Consumers and benchmarks download this artifact instead of
-rebuilding the core. The JMH storage round-trip is a bounded protocol smoke,
+The no-Docker unit job packages one `core-candidate` artifact (JAR, sources,
+Javadoc, POM, checksums and commit/run manifest) after unit tests pass. Consumer,
+benchmark and dependency checks use it while the full build runs on the same
+commit. The full build uses Ryuk, executes every integration test and enforces
+70% line / 40% branch coverage. It skips duplicate Javadoc generation.
+The candidate is eligible for publication only after the verification gate passes.
+The JMH storage round-trip is a bounded protocol smoke,
 not a performance SLO. `ci-ok` is the stable PR/main protection check; it fails
 on missing, malformed, failed, cancelled or unexpectedly skipped jobs.
 
