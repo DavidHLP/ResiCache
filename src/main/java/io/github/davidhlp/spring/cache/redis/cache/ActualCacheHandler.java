@@ -7,6 +7,7 @@ package io.github.davidhlp.spring.cache.redis.cache;
 
 
 
+import io.github.davidhlp.spring.cache.redis.chain.CacheOperation;
 import io.github.davidhlp.spring.cache.redis.chain.CacheResult;
 import io.github.davidhlp.spring.cache.redis.chain.ChainContinuation;
 import io.github.davidhlp.spring.cache.redis.chain.HandlerOrder;
@@ -78,6 +79,14 @@ class ActualCacheHandler extends AbstractCacheHandler {
         PrefetchDecision prefetch = context.getPrefetchDecision();
         if (prefetch != null && prefetch.earlyExpirationSkipped()) {
             return HandlerResult.terminate(CacheResult.miss());
+        }
+
+        // Keep PUT_IF_ABSENT failure semantics and suppress Bloom backfill when no insert is allowed.
+        if (context.getOperation() == CacheOperation.PUT_IF_ABSENT && context.getNullDecision() != null
+                && !context.policy().cacheNullValues() && resolveStoreValue(context) == null) {
+            CacheResult lookup = handleGet(context);
+            return HandlerResult.skipAll(lookup.outcome() == CacheResult.Outcome.SUCCESS
+                    ? CacheResult.existing(lookup.resultBytes()) : lookup);
         }
 
         CacheResult result = dispatchOperation(context);
@@ -412,10 +421,10 @@ class ActualCacheHandler extends AbstractCacheHandler {
      */
     private Object resolveStoreValue(CacheContext context) {
         NullDecision nullDecision = context.getNullDecision();
-        if (nullDecision != null && nullDecision.storeValue() != null) {
-            return nullDecision.storeValue();
-        }
-        return context.getDeserializedValue();
+        Object value = nullDecision != null && nullDecision.storeValue() != null
+                ? nullDecision.storeValue() : context.getDeserializedValue();
+        // Spring's binary null marker must not become a polymorphic JSON payload.
+        return CacheValueCodec.isNullDecision(value) ? null : value;
     }
 
     /**

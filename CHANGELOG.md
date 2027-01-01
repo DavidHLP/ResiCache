@@ -48,6 +48,8 @@ source changes remain unreleased; publication is tracked in
 - Give the built-in lock stack one bounded owner-thread release recovery round
   (at most six attempts across two rounds); interruption skips recovery and
   exhaustion can still leave a renewing lock held.
+- Honor `cacheNullValues` for Spring null markers on writes and `putIfAbsent`.
+  Enabled caches now reuse null results without deserialization failures.
 - Retain selected-method native class sync policies and share CacheConfig names,
   key-generator and manager/resolver defaults across operations and policies.
   Real AOP/Redis tests cover concurrent default-only class/method declarations
