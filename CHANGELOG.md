@@ -59,6 +59,9 @@ source changes remain unreleased; publication is tracked in
 - Reduce allocations when encoding cached nulls by returning a fresh copy of
   the lazily serialized Spring `NullValue` bytes.
 
+- Stop the serialization migration CLI from requesting more Redis SCAN pages
+  once it has selected `max-keys` actionable keys.
+
 ### Documentation
 
 - Reconcile adoption, configuration fallback, explicit serializer allowlists,
